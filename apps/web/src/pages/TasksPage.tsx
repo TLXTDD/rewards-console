@@ -85,7 +85,7 @@ export function TasksPage() {
       {accounts.length === 0 ? (
         <Callout tone="neutral">
           <p>
-            还没有账号可以配置任务。先到<Link to="/accounts" className="inline-link">账号页</Link>添加账号，或到概览页载入演示数据。
+            还没有账号可以配置任务。先到<Link to="/accounts" className="inline-link">账号页</Link>添加账号。
           </p>
         </Callout>
       ) : null}
@@ -145,7 +145,7 @@ export function TasksPage() {
             {drawerTask.liveSupport !== 'full' ? (
               <Callout tone="warning">
                 <p>
-                  {drawerTask.liveNote ?? '真实模式下这个任务的适配还不完整。'}
+                  {drawerTask.liveNote ?? '这个任务的适配还不完整。'}
                 </p>
               </Callout>
             ) : null}

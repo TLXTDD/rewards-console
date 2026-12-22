@@ -248,7 +248,7 @@ export class PlaywrightLiveRuntime implements LiveRuntime {
   }
 
   async createSession(account: AccountDto, runId: string): Promise<LiveRunSession> {
-    if (this.closing) throw new Error('真实模式运行器正在关闭')
+    if (this.closing) throw new Error('浏览器运行器正在关闭')
     if (this.loginWatchers.has(account.id)) {
       throw new Error('这个账号的登录窗口还开着，请先完成登录或关闭登录窗口')
     }
@@ -291,12 +291,12 @@ export class PlaywrightLiveRuntime implements LiveRuntime {
       try {
         savedPassword = this.opts.accounts.getSecrets(account.id).password
       } catch (error) {
-        console.warn(`[真实模式] 读取账号 ${maskAccountLabel(account)} 的保存密码失败：${errorMessage(error)}`)
+        console.warn(`[浏览器] 读取账号 ${maskAccountLabel(account)} 的保存密码失败：${errorMessage(error)}`)
       }
     }
     const willAutoLogin = Boolean(savedPassword)
     console.info(
-      `[真实模式] 已打开登录窗口：${maskAccountLabel(account)}（${willAutoLogin ? '将尝试使用已保存的密码自动登录' : '等待手动登录'}）`,
+      `[浏览器] 已打开登录窗口：${maskAccountLabel(account)}（${willAutoLogin ? '将尝试使用已保存的密码自动登录' : '等待手动登录'}）`,
     )
 
     try {
@@ -353,7 +353,7 @@ export class PlaywrightLiveRuntime implements LiveRuntime {
    */
   private async attemptAutoLogin(account: AccountDto, page: Page, password: string): Promise<void> {
     const label = maskAccountLabel(account)
-    const log = (message: string): void => console.info(`[真实模式] 自动登录 ${label}：${message}`)
+    const log = (message: string): void => console.info(`[浏览器] 自动登录 ${label}：${message}`)
     try {
       await page.waitForTimeout(1200)
       if (!looksLikeLoginUrl(page.url())) {
@@ -433,17 +433,17 @@ export class PlaywrightLiveRuntime implements LiveRuntime {
           `${this.desktopUrl ? '远程桌面 Chromium' : 'Chromium 浏览器'}登录成功，当前可用积分 ${points}`,
           { checkedNow: true },
         )
-        console.info(`[真实模式] 账号 ${maskAccountLabel(account)} 登录成功，可用积分 ${points}`)
+        console.info(`[浏览器] 账号 ${maskAccountLabel(account)} 登录成功，可用积分 ${points}`)
         await context.close().catch(() => {})
         return
       } catch (error) {
-        console.warn(`[真实模式] 账号 ${maskAccountLabel(account)} 登录成功但写入状态失败：${errorMessage(error)}`)
+        console.warn(`[浏览器] 账号 ${maskAccountLabel(account)} 登录成功但写入状态失败：${errorMessage(error)}`)
         await context.close().catch(() => {})
         return
       }
     }
     if (!closed && !this.closing) {
-      console.info(`[真实模式] 账号 ${maskAccountLabel(account)} 的登录等待结束（约 10 分钟未检测到登录），关闭登录窗口`)
+      console.info(`[浏览器] 账号 ${maskAccountLabel(account)} 的登录等待结束（约 10 分钟未检测到登录），关闭登录窗口`)
       await context.close().catch(() => {})
     }
   }
@@ -1183,14 +1183,14 @@ class PlaywrightLiveSession implements LiveRunSession {
         ctx.log('success', `会话有效，当前可用积分为 ${points}（真实面板）`)
         return {
           status: 'success',
-          message: '会话体检通过（真实模式）',
+          message: '会话体检通过（浏览器）',
           pointsSnapshot: { available: points },
           detail: { live: true, availablePoints: points },
         }
       }
       return {
         status: 'partial',
-        message: '页面可访问，但无法读取当前积分余额（真实模式）',
+        message: '页面可访问，但无法读取当前积分余额',
         detail: { live: true },
       }
     }
@@ -1203,7 +1203,7 @@ class PlaywrightLiveSession implements LiveRunSession {
     return {
       status: 'failed',
       code: 'LIVE_UNKNOWN_TASK',
-      message: `真实模式没有为任务 ${definition.id} 实现处理逻辑`,
+      message: `浏览器运行器没有为任务 ${definition.id} 实现处理逻辑`,
     }
   }
 

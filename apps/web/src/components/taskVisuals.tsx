@@ -27,20 +27,20 @@ export function LiveSupportBadge({ support }: { support: TaskMeta['liveSupport']
   if (support === 'full') {
     return (
       <Pill tone="success" className="live-support-pill">
-        真实模式：实验适配
+        已适配
       </Pill>
     )
   }
   if (support === 'partial') {
     return (
       <Pill tone="warning" className="live-support-pill">
-        真实模式：部分适配
+        部分支持
       </Pill>
     )
   }
   return (
     <Pill tone="muted" className="live-support-pill">
-      真实模式：未适配
+      未适配
     </Pill>
   )
 }

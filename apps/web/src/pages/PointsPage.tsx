@@ -63,7 +63,7 @@ export function PointsPage() {
           <EmptyState
             icon={<Coins size={26} aria-hidden="true" />}
             title="还没有积分可以展示"
-            description="添加账号并运行一轮任务后，这里会出现积分走势。演示模式下积分是模拟数据。"
+            description="添加账号并运行一轮任务后，这里会出现积分走势与每次运行后的积分快照。"
             action={
               <Link to="/accounts" className="btn btn-primary btn-md">
                 去添加账号
@@ -217,7 +217,7 @@ export function PointsPage() {
         <div className="card-head">
           <div>
             <h2>最近积分快照</h2>
-            <p>每次运行结束会记录一条；演示数据也会带来历史快照。</p>
+            <p>每轮已结束的运行会记录一条积分快照。</p>
           </div>
           <span className="muted-text">最近 {points.recentSnapshots.length} 条</span>
         </div>
@@ -244,7 +244,7 @@ export function PointsPage() {
                     <td className="num">{formatNumber(snapshot.lifetime)}</td>
                     <td>
                       <span className="snapshot-source">
-                        {snapshot.source === 'seed' ? '演示历史' : snapshot.source === 'run' ? '运行后记录' : snapshot.source}
+                        {snapshot.source === 'seed' ? '历史数据' : snapshot.source === 'run' ? '运行后记录' : snapshot.source}
                       </span>
                     </td>
                   </tr>

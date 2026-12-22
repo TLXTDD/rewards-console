@@ -48,7 +48,7 @@ export function NotificationDialog({ open, onClose, channel, onSaved }: Notifica
 
   const fields = NOTIFICATION_FIELDS[type] ?? []
   const typeChanged = Boolean(editing && channel && type !== channel.type)
-  const mustFillAllFields = !editing || typeChanged
+  const requireFields = !editing || typeChanged
 
   function closeDialog() {
   // 不要把关闭后的对话框 DOM 中残留已保存的令牌或 Webhook 地址。
@@ -72,7 +72,7 @@ export function NotificationDialog({ open, onClose, channel, onSaved }: Notifica
     for (const field of fields) {
       const value = (values[field.key] ?? '').trim()
       if (value !== '') config[field.key] = value
-      else if (mustFillAllFields) {
+      else if (requireFields && !field.optional) {
         setError(`请填写「${field.label}」。`)
         return
       }
@@ -86,7 +86,7 @@ export function NotificationDialog({ open, onClose, channel, onSaved }: Notifica
         enabled,
         events: [...events],
       }
-      if (mustFillAllFields) payload.config = config
+      if (requireFields) payload.config = config
       else if (Object.keys(config).length > 0) payload.config = config
 
       const saved = editing && channel
@@ -191,10 +191,10 @@ export function NotificationDialog({ open, onClose, channel, onSaved }: Notifica
                   type={field.secret ? 'password' : 'text'}
                   value={values[field.key] ?? ''}
                   onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}
-                  placeholder={mustFillAllFields ? field.placeholder : '留空保持不变'}
+                  placeholder={requireFields ? field.placeholder : field.optional ? '可选，留空保持不变' : '留空保持不变'}
                   autoComplete="off"
                   spellCheck={false}
-                  required={mustFillAllFields}
+                  required={requireFields && !field.optional}
                 />
               </Field>
             ))}

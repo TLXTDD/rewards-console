@@ -2,7 +2,7 @@
 
 # Rewards Console — 自托管的 Node 24 单服务镜像。
 # 镜像同时包含 Playwright Chromium、Xvfb 虚拟显示与 noVNC 远程桌面：
-# 演示模式可直接使用；真实模式的任务在 Chromium 中运行，手动登录则在
+# 任务在 Chromium 中运行，手动登录则在
 # 浏览器打开的远程桌面（noVNC）里完成，无需宿主机具备图形界面。
 
 FROM node:24-bookworm-slim AS builder
@@ -71,7 +71,7 @@ RUN for attempt in 1 2 3; do \
 USER node
 
 # 以 node 用户安装 Playwright Chromium 与 Headless Shell：有头 Chromium 用于 noVNC 远程桌面登录，
-# 无头 shell 用于真实模式的任务运行。直接写入 node 自己的缓存目录，避免再 chown 一遍
+# 无头 shell 用于任务运行。直接写入 node 自己的缓存目录，避免再 chown 一遍
 # 导致镜像层重复保存数百 MB 浏览器文件。
 RUN for attempt in 1 2 3; do \
       PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT=120000 \

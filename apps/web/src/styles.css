@@ -1697,12 +1697,6 @@ dialog.modal::backdrop {
   background: currentColor;
 }
 
-.mode-chip-demo {
-  color: #3a5e1e;
-  border-color: #d3e6aa;
-  background: #eef7d8;
-}
-
 .mode-chip-live {
   color: #865421;
   border-color: #efd3a4;
@@ -1826,12 +1820,6 @@ dialog.modal::backdrop {
   border-radius: 13px;
   font-size: 11.5px;
   line-height: 1.5;
-}
-
-.mode-banner-demo {
-  color: #415e20;
-  border-color: #dbeabd;
-  background: #f0f8de;
 }
 
 .mode-banner-live {
@@ -4637,112 +4625,32 @@ dialog.modal::backdrop {
   padding: 22px;
 }
 
-.mode-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.mode-option {
+.settings-feature-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 15px 16px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--surface-soft);
-}
-
-.mode-option.is-current {
-  border-color: #b9d0bd;
-  background: #fcfef8;
-  box-shadow: inset 0 0 0 1px rgba(86, 136, 103, 0.07);
-}
-
-.mode-option-head {
-  display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: 9px;
-}
-
-.mode-option-head > div {
-  flex: 1;
-  min-width: 0;
-}
-
-.mode-option-head h3 {
-  margin: 0;
-  font-size: 13.5px;
-  font-weight: 650;
-}
-
-.mode-option-head p {
-  margin: 2px 0 0;
-  color: var(--ink-muted);
-  font-size: 10.5px;
-}
-
-.mode-option-icon {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 37px;
-  height: 37px;
-  border-radius: 12px;
-}
-
-.mode-option-icon-demo {
-  color: #475e1e;
-  background: var(--lime-soft);
-}
-
-.mode-option-icon-live {
-  color: #865a20;
-  background: var(--warning-soft);
-}
-
-.mode-option ul {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+  gap: 7px;
   margin: 0;
   padding: 0;
   list-style: none;
   color: var(--ink-muted);
-  font-size: 11px;
-  line-height: 1.65;
+  font-size: 12px;
+  line-height: 1.75;
 }
 
-.mode-option li {
+.settings-feature-list li {
   position: relative;
-  padding-left: 12px;
+  padding-left: 14px;
 }
 
-.mode-option li::before {
+.settings-feature-list li::before {
   content: "";
   position: absolute;
-  top: 0.7em;
+  top: 0.72em;
   left: 2px;
-  width: 4px;
-  height: 4px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  background: #9fae9f;
-}
-
-.mode-option > .btn {
-  align-self: flex-start;
-  margin-top: auto;
-}
-
-.mode-current-note {
-  margin-top: auto;
-  padding: 7px 9px;
-  border-radius: 9px;
-  color: #4c6853;
-  background: #edf6e8;
-  font-size: 11px;
-  line-height: 1.55;
+  background: #8fa894;
 }
 
 .experimental-tag {
@@ -5361,11 +5269,6 @@ dialog.modal::backdrop {
   }
 }
 
-@media (max-width: 840px) {
-  .mode-options {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .auth-story {
     display: none;
   }
@@ -5417,10 +5320,7 @@ dialog.modal::backdrop {
   .check-list,
   .task-choice-grid,
   .event-choice-grid,
-  .config-grid,
-  .mode-options {
-    grid-template-columns: 1fr;
-  }
+
 
   .run-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -169,7 +169,7 @@ describe('账号、密钥与任务配置', () => {
     })
   })
 
-  it('显式连接与断开演示会话', async () => {
+  it('显式连接与断开浏览器会话', async () => {
     testApp = await createTestApp()
     const cookie = await setupAdmin(testApp.app)
     const client = clientFor(testApp.app, cookie)
@@ -178,7 +178,7 @@ describe('账号、密钥与任务配置', () => {
     const connected = await client.post(`/api/accounts/${account.id}/connect`)
     expect(connected.statusCode).toBe(200)
     expect(connected.json<{ account: AccountDto }>().account.sessionState).toBe('connected')
-    expect(connected.body).toContain('不会访问 Microsoft')
+    expect(connected.body).toContain('登录窗口')
 
     const disconnected = await client.post(`/api/accounts/${account.id}/disconnect`)
     expect(disconnected.statusCode).toBe(200)

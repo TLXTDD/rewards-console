@@ -102,7 +102,6 @@ function Shell() {
   })
 
   const settings = settingsQuery.data
-  const mode = settings?.mode ?? 'demo'
   const liveDesktopUrl = settings?.liveDesktopUrl ?? null
   const username = settings?.user.username ?? '管理员'
   const title = pageTitle(location.pathname)
@@ -213,18 +212,14 @@ function Shell() {
         </nav>
 
         <div className="sidebar-bottom">
-          <Link to="/settings" className={cn('sidebar-mode', `sidebar-mode-${mode}`)} onClick={() => setMobileOpen(false)}>
+          <Link to="/settings" className="sidebar-mode sidebar-mode-live" onClick={() => setMobileOpen(false)}>
             <span className="sidebar-mode-icon">
-              {mode === 'demo' ? <Sparkles size={16} aria-hidden="true" /> : <ShieldAlert size={16} aria-hidden="true" />}
+              <ShieldAlert size={16} aria-hidden="true" />
             </span>
             <span className="sidebar-mode-copy">
-              <strong>{mode === 'demo' ? '演示模式' : '真实模式'}</strong>
+              <strong>浏览器自动执行</strong>
               <small>
-                {mode === 'demo'
-                  ? '本地模拟，不访问 Microsoft'
-                  : liveDesktopUrl
-                    ? '远程桌面 Chromium · 实验性'
-                    : 'Chromium 任务 · 实验性'}
+                {liveDesktopUrl ? '远程桌面 Chromium · 实验性' : 'Chromium 任务 · 实验性'}
               </small>
             </span>
             <ChevronRight size={15} aria-hidden="true" />
@@ -246,9 +241,9 @@ function Shell() {
             </nav>
           </div>
           <div className="topbar-actions">
-            <span className={cn('mode-chip', `mode-chip-${mode}`)}>
+            <span className="mode-chip mode-chip-live">
               <i aria-hidden="true" />
-              {mode === 'demo' ? '演示模式' : '真实模式'}
+              Chromium 自动执行
             </span>
             <Button
               variant="primary"
@@ -300,37 +295,22 @@ function Shell() {
         </header>
 
         <main className="page-content">
-          {mode === 'demo' ? (
-            <div className="mode-banner mode-banner-demo" role="status">
-              <span className="mode-banner-icon">
-                <Sparkles size={17} aria-hidden="true" />
+          <div className="mode-banner mode-banner-live" role="status">
+            <span className="mode-banner-icon">
+              <ShieldAlert size={17} aria-hidden="true" />
+            </span>
+            <p>
+              <strong>浏览器自动执行 · 实验性</strong>
+              <span>
+                {`每日活动、必应搜索打卡、活动与连续打卡、日常任务已适配；移动应用签到与 Edge 激活需手动。登录或校验请在${
+                  liveDesktopUrl ? '连接账号后打开的远程桌面' : '本机浏览器'
+                }中完成。`}
               </span>
-              <p>
-                <strong>演示模式</strong>
-                <span>任务与积分都是本地模拟，不会访问 Microsoft 账号。</span>
-              </p>
-              <Link to="/settings" className="mode-banner-link">
-                切换模式 <ChevronRight size={14} aria-hidden="true" />
-              </Link>
-            </div>
-          ) : (
-            <div className="mode-banner mode-banner-live" role="status">
-              <span className="mode-banner-icon">
-                <ShieldAlert size={17} aria-hidden="true" />
-              </span>
-              <p>
-                <strong>真实模式 · 实验性</strong>
-                <span>
-                  {`只有会话体检与桌面搜索已适配；其他任务会如实失败。登录或校验请在${
-                    liveDesktopUrl ? '连接账号后打开的远程桌面' : '本机浏览器'
-                  }中完成。`}
-                </span>
-              </p>
-              <Link to="/settings" className="mode-banner-link">
-                查看说明 <ChevronRight size={14} aria-hidden="true" />
-              </Link>
-            </div>
-          )}
+            </p>
+            <Link to="/settings" className="mode-banner-link">
+              查看说明 <ChevronRight size={14} aria-hidden="true" />
+            </Link>
+          </div>
 
           <Outlet />
 

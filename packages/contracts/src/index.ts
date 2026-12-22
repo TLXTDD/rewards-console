@@ -4,9 +4,6 @@ import { z } from 'zod'
 /* 共享枚举与基础类型                                                   */
 /* ------------------------------------------------------------------ */
 
-export const APP_MODES = ['demo', 'live'] as const
-export type AppMode = (typeof APP_MODES)[number]
-
 export const SESSION_STATES = ['unlinked', 'connected', 'needs_human', 'expired'] as const
 export type SessionState = (typeof SESSION_STATES)[number]
 
@@ -46,7 +43,22 @@ export const TERMINAL_RUN_STATUSES: RunStatus[] = [
 export const RUN_TRIGGERS = ['manual', 'schedule', 'retry'] as const
 export type RunTrigger = (typeof RUN_TRIGGERS)[number]
 
-export const NOTIFICATION_TYPES = ['webhook', 'serverchan', 'pushplus', 'telegram'] as const
+export const NOTIFICATION_TYPES = [
+  'serverchan',
+  'pushplus',
+  'wecom',
+  'dingtalk',
+  'feishu',
+  'bark',
+  'ntfy',
+  'gotify',
+  'pushdeer',
+  'telegram',
+  'discord',
+  'slack',
+  'email',
+  'webhook',
+] as const
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number]
 
 export const NOTIFICATION_EVENTS = [
@@ -267,13 +279,11 @@ export interface NotificationChannelDto {
 }
 
 export interface SettingsDto {
-  mode: AppMode
   timezone: string
   maxConcurrency: number
   version: string
   user: { username: string }
   stats: { accounts: number; runs: number; schedules: number }
-  demoSeedAvailable: boolean
   /** 远程桌面（noVNC）地址；为 null 表示登录窗口直接打开在运行服务的本机桌面。 */
   liveDesktopUrl: string | null
 }
@@ -376,7 +386,6 @@ export const notificationUpdateInputSchema = notificationCreateInputSchema.parti
 export type NotificationUpdateInput = z.infer<typeof notificationUpdateInputSchema>
 
 export const settingsUpdateInputSchema = z.object({
-  mode: z.enum(APP_MODES).optional(),
   timezone: z.string().trim().min(1).max(80).optional(),
   maxConcurrency: z.number().int().min(1).max(4).optional(),
 })

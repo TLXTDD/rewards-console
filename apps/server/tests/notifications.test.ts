@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import nodemailer from 'nodemailer'
 import type { NotificationChannelDto, RunDetailDto } from '@rewards-console/contracts'
 import { clientFor, createTestApp, setupAdmin, type TestApp } from './helpers'
 
@@ -171,4 +172,191 @@ describe('通知渠道', () => {
     const all = (await client.get('/api/notifications')).json<NotificationChannelDto[]>()
     expect(all).toHaveLength(3)
   })
+
+  it('支持扩展通知渠道的配置校验与可选字段', async () => {
+    testApp = await createTestApp()
+    const cookie = await setupAdmin(testApp.app)
+    const client = clientFor(testApp.app, cookie)
+
+    const cases: { type: string; config: Record<string, string>; fields: string[] }[] = [
+      { type: 'wecom', config: { webhookUrl: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=demo' }, fields: ['webhookUrl'] },
+      {
+        type: 'dingtalk',
+        config: { webhookUrl: 'https://oapi.dingtalk.com/robot/send?access_token=demo', secret: 'SEC-demo' },
+        fields: ['webhookUrl', 'secret'],
+      },
+      { type: 'feishu', config: { webhookUrl: 'https://open.feishu.cn/open-apis/bot/v2/hook/demo' }, fields: ['webhookUrl'] },
+      { type: 'bark', config: { key: 'bark-demo-key' }, fields: ['key'] },
+      { type: 'ntfy', config: { topic: 'rewards-demo', token: 'tk_demo' }, fields: ['topic', 'token'] },
+      { type: 'gotify', config: { serverUrl: 'https://gotify.example.com', appToken: 'gotify-demo-token' }, fields: ['serverUrl', 'appToken'] },
+      { type: 'pushdeer', config: { pushkey: 'PD-demo-key' }, fields: ['pushkey'] },
+      { type: 'discord', config: { webhookUrl: 'https://discord.com/api/webhooks/1/demo' }, fields: ['webhookUrl'] },
+      { type: 'slack', config: { webhookUrl: 'https://hooks.slack.com/services/T/B/X' }, fields: ['webhookUrl'] },
+      {
+        type: 'email',
+        config: {
+          host: 'smtp.example.com',
+          port: '465',
+          user: 'mailer@example.com',
+          pass: 'smtp-demo-pass',
+          from: 'mailer@example.com',
+          to: 'to@example.com',
+        },
+        fields: ['host', 'port', 'user', 'pass', 'from', 'to'],
+      },
+    ]
+
+    for (const testCase of cases) {
+      const created = await client.post('/api/notifications', {
+        name: `渠道 ${testCase.type}`,
+        type: testCase.type,
+        config: testCase.config,
+      })
+      expect(created.statusCode, testCase.type).toBe(201)
+      const dto = created.json<NotificationChannelDto>()
+      expect(dto.configuredFields, testCase.type).toEqual(testCase.fields)
+      for (const value of Object.values(testCase.config)) expect(created.body).not.toContain(value)
+    }
+
+    const missing = await client.post('/api/notifications', {
+      name: '钉钉不填加签密钥',
+      type: 'dingtalk',
+      config: { webhookUrl: 'https://oapi.dingtalk.com/robot/send?access_token=demo' },
+    })
+    expect(missing.statusCode).toBe(201) // secret 可选
+
+    const badPort = await client.post('/api/notifications', {
+      name: '坏端口',
+      type: 'email',
+      config: {
+        host: 'smtp.example.com',
+        port: '99999',
+        user: 'u@example.com',
+        pass: 'p',
+        from: 'from@example.com',
+        to: 'to@example.com',
+      },
+    })
+    expect(badPort.statusCode).toBe(400)
+    expect(badPort.json().error.code).toBe('VALIDATION_ERROR')
+
+    const badEmail = await client.post('/api/notifications', {
+      name: '坏邮箱',
+      type: 'email',
+      config: { host: 'smtp.example.com', port: '587', user: 'u', pass: 'p', from: 'bad', to: 'to@example.com' },
+    })
+    expect(badEmail.statusCode).toBe(400)
+  })
+
+  it('向扩展渠道发送测试通知时生成正确的请求', async () => {
+    testApp = await createTestApp()
+    const cookie = await setupAdmin(testApp.app)
+    const client = clientFor(testApp.app, cookie)
+
+    const calls: { url: string; init: RequestInit; body: any }[] = []
+    const originalFetch = globalThis.fetch
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: any, init?: RequestInit) => {
+        const url = String(input)
+        const body = init?.body ? JSON.parse(String(init.body)) : null
+        calls.push({ url, init: init ?? {}, body })
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+      }),
+    )
+    try {
+      const channels: { type: string; config: Record<string, string>; match: string }[] = [
+        { type: 'wecom', config: { webhookUrl: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=demo' }, match: 'wecom' },
+        {
+          type: 'dingtalk',
+          config: { webhookUrl: 'https://oapi.dingtalk.com/robot/send?access_token=demo', secret: 'SEC-demo' },
+          match: 'dingtalk',
+        },
+        {
+          type: 'feishu',
+          config: { webhookUrl: 'https://open.feishu.cn/open-apis/bot/v2/hook/demo', secret: 'SEC-demo' },
+          match: 'feishu',
+        },
+        { type: 'bark', config: { key: 'bark-demo-key' }, match: 'bark' },
+        { type: 'ntfy', config: { topic: 'rewards-demo', serverUrl: 'https://ntfy.example.com', token: 'tk_demo' }, match: 'ntfy' },
+        { type: 'gotify', config: { serverUrl: 'https://gotify.example.com', appToken: 'gotify-demo-token' }, match: 'gotify' },
+        { type: 'pushdeer', config: { pushkey: 'PD-demo-key' }, match: 'pushdeer' },
+        { type: 'discord', config: { webhookUrl: 'https://discord.com/api/webhooks/1/demo' }, match: 'discord' },
+        { type: 'slack', config: { webhookUrl: 'https://hooks.slack.com/services/T/B/X' }, match: 'slack' },
+      ]
+      for (const channel of channels) {
+        const created = await client.post('/api/notifications', {
+          name: `测试 ${channel.type}`,
+          type: channel.type,
+          config: channel.config,
+        })
+        expect(created.statusCode, channel.type).toBe(201)
+        const id = created.json<NotificationChannelDto>().id
+        const sent = await client.post(`/api/notifications/${id}/test`)
+        expect(sent.statusCode, channel.type).toBe(200)
+      }
+
+      expect(calls).toHaveLength(channels.length)
+      const byUrl = (part: string) => calls.find((call) => call.url.includes(part))
+      expect(byUrl('qyapi.weixin.qq.com')).toMatchObject({ body: { msgtype: 'markdown' } })
+      const ding = byUrl('oapi.dingtalk.com')
+      expect(ding?.body).toMatchObject({ msgtype: 'markdown' })
+      const dingUrl = new URL(ding!.url)
+      expect(dingUrl.searchParams.get('timestamp')).toBeTruthy()
+      expect(dingUrl.searchParams.get('sign')).toBeTruthy()
+      const feishu = byUrl('open.feishu.cn')
+      expect(feishu?.body).toMatchObject({ msg_type: 'text' })
+      expect(feishu?.body.sign).toBeTruthy()
+      expect(feishu?.body.timestamp).toBeTruthy()
+      expect(byUrl('api.day.app/push')?.body).toMatchObject({ device_key: 'bark-demo-key' })
+      expect(byUrl('ntfy.example.com')?.body).toMatchObject({ topic: 'rewards-demo' })
+      expect(byUrl('ntfy.example.com')?.init.headers).toMatchObject({ authorization: 'Bearer tk_demo' })
+      expect(byUrl('gotify.example.com/message?token=gotify-demo-token')).toBeTruthy()
+      expect(byUrl('api2.pushdeer.com/message/push')?.body).toMatchObject({ pushkey: 'PD-demo-key' })
+      expect(byUrl('discord.com/api/webhooks')?.body).toMatchObject({ username: 'Rewards Console' })
+      expect(byUrl('hooks.slack.com/services')?.body.text).toContain('Rewards Console')
+    } finally {
+      vi.stubGlobal('fetch', originalFetch)
+    }
+  })
+
+  it('SMTP 邮件渠道通过 nodemailer 发送测试邮件', async () => {
+    testApp = await createTestApp()
+    const cookie = await setupAdmin(testApp.app)
+    const client = clientFor(testApp.app, cookie)
+    const sendMail = vi.fn().mockResolvedValue({ messageId: 'demo' })
+    const close = vi.fn()
+    const transportSpy = vi.spyOn(nodemailer, 'createTransport').mockReturnValue({ sendMail, close } as any)
+    try {
+      const created = await client.post('/api/notifications', {
+        name: 'SMTP 测试',
+        type: 'email',
+        config: {
+          host: 'smtp.example.com',
+          port: '465',
+          user: 'mailer@example.com',
+          pass: 'smtp-demo-pass',
+          from: 'mailer@example.com',
+          to: 'to@example.com',
+        },
+      })
+      expect(created.statusCode).toBe(201)
+      const sent = await client.post(`/api/notifications/${created.json<NotificationChannelDto>().id}/test`)
+      expect(sent.statusCode).toBe(200)
+      expect(transportSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ host: 'smtp.example.com', port: 465, secure: true }),
+      )
+      expect(sendMail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          from: 'mailer@example.com',
+          to: 'to@example.com',
+          subject: 'Rewards Console 测试通知',
+        }),
+      )
+      expect(close).toHaveBeenCalled()
+    } finally {
+      transportSpy.mockRestore()
+    }
+  })
+
 })

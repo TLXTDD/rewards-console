@@ -10,14 +10,12 @@ import {
   ChevronRight,
   Coins,
   Plus,
-  Sparkles,
   Target,
 } from 'lucide-react'
 import type { OverviewDto, PointsDto, SettingsDto } from '@rewards-console/contracts'
 import { AccountDialog } from '../components/AccountDialog'
 import { Sparkline, TrendChart } from '../components/Charts'
 import { RunList } from '../components/RunList'
-import { useToast } from '../components/Toast'
 import {
   Avatar,
   RunStatusBadge,
@@ -44,9 +42,7 @@ function greeting(): string {
 
 export function OverviewPage() {
   const queryClient = useQueryClient()
-  const toast = useToast()
   const [addOpen, setAddOpen] = useState(false)
-  const [seedBusy, setSeedBusy] = useState(false)
 
   const overviewQuery = useQuery({
     queryKey: ['overview'],
@@ -97,22 +93,7 @@ export function OverviewPage() {
   const overview = overviewQuery.data
   if (!overview) return null
 
-  async function handleSeed() {
-    if (seedBusy) return
-    setSeedBusy(true)
-    try {
-      await api.post('/api/demo/seed')
-      await queryClient.invalidateQueries()
-      toast.push('演示数据已载入，可以开始体验了', 'success')
-    } catch (caught) {
-      toast.push(getErrorMessage(caught), 'error')
-    } finally {
-      setSeedBusy(false)
-    }
-  }
-
   if (overview.accountCount === 0) {
-    const canSeed = Boolean(settings?.demoSeedAvailable) && settings?.mode === 'demo'
     return (
       <div className="page-stack">
         {header}
@@ -127,16 +108,6 @@ export function OverviewPage() {
               <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setAddOpen(true)}>
                 添加第一个账号
               </Button>
-              {canSeed ? (
-                <Button
-                  variant="secondary"
-                  icon={<Sparkles size={16} aria-hidden="true" />}
-                  loading={seedBusy}
-                  onClick={() => void handleSeed()}
-                >
-                  载入演示数据
-                </Button>
-              ) : null}
             </div>
             <ol className="empty-steps">
               <li>
@@ -150,7 +121,7 @@ export function OverviewPage() {
               </li>
             </ol>
             <p className="empty-hint">
-              演示模式不会访问 Microsoft，所有任务与积分都在本地模拟。你可以随时在设置里切换模式。
+              任务通过 Chromium 访问 Microsoft Rewards；先到账号详情点「连接账号」完成登录或校验。
             </p>
           </div>
           <div className="empty-hero-art" aria-hidden="true">

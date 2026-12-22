@@ -5,6 +5,7 @@ import type { FastifyInstance, LightMyRequestResponse } from 'fastify'
 import { isTerminalRunStatus, type AccountDto, type RunDetailDto } from '@rewards-console/contracts'
 import { buildApplication, type BuildApplicationOptions } from '../src/app'
 import type { AppContext } from '../src/app-context'
+import { FakeLiveRuntime } from './fake-live-runtime'
 
 export const ADMIN_PASSWORD = 'correct horse battery staple'
 export const ADMIN_USERNAME = 'admin'
@@ -13,20 +14,27 @@ export interface TestApp {
   app: FastifyInstance
   ctx: AppContext
   dataDir: string
+  runtime: FakeLiveRuntime
   close: () => Promise<void>
 }
 
-export async function createTestApp(overrides: BuildApplicationOptions = {}): Promise<TestApp> {
+export async function createTestApp(
+  overrides: BuildApplicationOptions & { fakeDelayMs?: number } = {},
+): Promise<TestApp> {
+  const { fakeDelayMs = 1, ...buildOverrides } = overrides
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'rewards-console-test-'))
+  const runtime = new FakeLiveRuntime(fakeDelayMs)
   const built = await buildApplication({
     dataDir,
-    demoDelayMs: 1,
     serveStatic: false,
-    ...overrides,
+    ...buildOverrides,
+    liveRuntime: runtime,
   })
+  runtime.bindAccounts(built.ctx.accounts)
   return {
     ...built,
     dataDir,
+    runtime,
     close: async () => {
       await built.app.close().catch(() => undefined)
       await rm(dataDir, { recursive: true, force: true }).catch(() => undefined)
@@ -88,9 +96,9 @@ export async function createAccount(
   return response.json<AccountDto>()
 }
 
-export async function connectDemo(client: TestClient, accountId: string): Promise<AccountDto> {
+export async function connectAccount(client: TestClient, accountId: string): Promise<AccountDto> {
   const response = await client.post(`/api/accounts/${accountId}/connect`)
-  if (response.statusCode !== 200) throw new Error(`connectDemo failed: ${response.statusCode} ${response.body}`)
+  if (response.statusCode !== 200) throw new Error(`connectAccount failed: ${response.statusCode} ${response.body}`)
   return response.json<{ account: AccountDto }>().account
 }
 

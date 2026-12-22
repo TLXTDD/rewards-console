@@ -55,12 +55,6 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext): vo
     const { id } = request.params as { id: string }
     const account = ctx.accounts.getDto(id)
     assertNoActiveRun(ctx, id, '这个账号正在运行任务，请稍候再打开登录窗口')
-    if (ctx.settings.get().mode === 'demo') {
-      return {
-        account: ctx.accounts.connectDemo(id),
-        message: '演示会话已连接。任务仍为模拟执行，不会访问 Microsoft。',
-      }
-    }
     const message = await ctx.liveRuntime.startLogin(account)
     return { account: ctx.accounts.getDto(id), message }
   })

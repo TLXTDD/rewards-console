@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import type { AccountDto, RunDto, SettingsDto, TaskCatalogItem } from '@rewards-console/contracts'
+import type { AccountDto, RunDto, TaskCatalogItem } from '@rewards-console/contracts'
 import { Play, RotateCcw } from 'lucide-react'
 import { api, getErrorMessage } from '../lib/api'
 import { Button, Callout, Field, Modal, Spinner } from './ui'
@@ -76,12 +76,6 @@ function RunDialog({
     queryFn: () => api.get<{ tasks: TaskCatalogItem[] }>('/api/tasks').then((body) => body.tasks),
     enabled: open,
   })
-  const settingsQuery = useQuery({
-    queryKey: ['settings'],
-    queryFn: () => api.get<SettingsDto>('/api/settings'),
-    enabled: open,
-  })
-
   const [selectedAccounts, setSelectedAccounts] = useState<Set<string>>(new Set())
   const [selectedTasks, setSelectedTasks] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
@@ -197,9 +191,8 @@ function RunDialog({
   }
 
   const loading = accountsQuery.isLoading || tasksQuery.isLoading
-  const queryError = accountsQuery.error ?? tasksQuery.error ?? settingsQuery.error
+  const queryError = accountsQuery.error ?? tasksQuery.error
   const taskList = tasksQuery.data ?? []
-  const isDemo = settingsQuery.data?.mode === 'demo'
 
   return (
     <Modal
@@ -257,12 +250,6 @@ function RunDialog({
         </Callout>
       ) : (
         <form id={formId} className="form-stack" onSubmit={handleSubmit}>
-          {isDemo ? (
-            <Callout tone="neutral">
-              <strong>演示模式</strong>
-              <p>这次运行会在本地模拟执行，不会访问 Microsoft，也不会改变真实账号。</p>
-            </Callout>
-          ) : null}
           {error ? (
             <Callout tone="danger">
               <strong>没有提交成功</strong>

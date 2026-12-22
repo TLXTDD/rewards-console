@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { OverviewDto, PointsDto, RunDetailDto, RunDto } from '@rewards-console/contracts'
 import {
   clientFor,
-  connectDemo,
+  connectAccount,
   createAccount,
   createTestApp,
   setupAdmin,
@@ -20,13 +20,13 @@ afterEach(async () => {
   }
 })
 
-describe('运行管理器与演示执行器', () => {
+describe('运行管理器与测试运行器', () => {
   it('运行全部已启用的演示任务并更新积分，第二次运行时跳过已完成任务', async () => {
     testApp = await createTestApp()
     const cookie = await setupAdmin(testApp.app)
     const client = clientFor(testApp.app, cookie)
     const account = await createAccount(client, { email: 'run@example.com' })
-    await connectDemo(client, account.id)
+    await connectAccount(client, account.id)
 
     const started = await client.post('/api/runs', { accountId: account.id })
     expect(started.statusCode).toBe(201)
@@ -131,11 +131,11 @@ describe('运行管理器与演示执行器', () => {
   })
 
   it('同一账号同时只允许一个活动运行，支持取消，并在重试时创建新运行', async () => {
-    testApp = await createTestApp({ demoDelayMs: 20 })
+    testApp = await createTestApp({ fakeDelayMs: 20 })
     const cookie = await setupAdmin(testApp.app)
     const client = clientFor(testApp.app, cookie)
     const account = await createAccount(client, { email: 'cancel@example.com' })
-    await connectDemo(client, account.id)
+    await connectAccount(client, account.id)
 
     const started = await client.post('/api/runs', { accountId: account.id })
     expect(started.statusCode).toBe(201)
@@ -173,7 +173,7 @@ describe('运行管理器与演示执行器', () => {
     const cookie = await setupAdmin(testApp.app)
     const client = clientFor(testApp.app, cookie)
     const account = await createAccount(client, { email: 'detail@example.com' })
-    await connectDemo(client, account.id)
+    await connectAccount(client, account.id)
     const started = await client.post('/api/runs', { accountId: account.id })
     const detail = await waitForRun(testApp.ctx, started.json<RunDto>().id)
 

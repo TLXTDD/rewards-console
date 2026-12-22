@@ -1,5 +1,7 @@
 # Rewards Console v1 — 实施计划
 
+> **2026-12-22 live-only 更新**：演示模式（演示执行器、演示种子、`mode` 设置、`/api/demo/seed`、前端模式切换/横幅与相关测试）已彻底移除；应用只保留 Playwright Chromium 浏览器自动执行。通知由 4 种扩展为 14 种。下方原始计划与历史执行记录保留作背景，其中涉及演示模式的内容不再代表当前产品。最新结果见文末「2026-12-22 live-only 与通知渠道扩展」。
+
 - 规格依据：`docs/SPEC.md`；用户已确认全栈自研并批准「开始吧」。
 - 目标：交付一个可在本地运行、可操作、可测试的全栈 MVP。
 - 范围边界：`docs/SPEC.md` 第 1 节；v1 不引入多用户、微服务、Redis 或 Postgres。
@@ -98,3 +100,11 @@
 - 日常任务适配与移动应用签到说明（2026-12-22 稍晚）：新增 `rewards.dailyTasks`「日常任务」（第五个任务，默认启用；启动时为已有账号补齐缺失任务行）。真实模式读取「日常任务 n/40」，点击未完成的搜索、测验、拼图卡片：搜索卡片打开即完成；必应首页小测验自动依次选选项、点「下一个」/「查看结果」；拼图卡片打开等待加载即可计入。真实账号验证：账号 A 15/40→40/40（嘻哈的根源 +15、小测验 +5、拼图 +5），账号 B 0/0 正确跳过。移动应用签到确认是 Bing 手机 App 专属：面板「立即签入」链接为 `bingapp.microsoft.com` 的 App 下载页，网页没有签到入口，桌面 Chromium 无法自动完成；结果与 UI 已明确提示需在 Bing 手机 App 内签到。演示执行器与种子更新为 5 任务、默认 +103；`pnpm typecheck`、`pnpm test`（8 个文件 / 29 项）、`pnpm build`、`pnpm e2e`（约 30.8 秒，console error 0、5xx 0）通过；截图已更新。
 - 未验证：真实 Microsoft 账号登录与积分到账（live 模式仅实验性，只适配会话体检与桌面搜索，其他任务明确失败；Docker 中可打开登录页但本次未登录成功）；非 `linux/arm64` 架构的 Docker 构建；Nginx/Caddy HTTPS 反向代理与 noVNC 反向代理的端到端实测。
 - 交付校正：模式切换任一方向都会重置账号会话；v1 不保存失败截图；详情见 `docs/SPEC.md` §10 与 README。
+
+## 2026-12-22 live-only 与通知渠道扩展
+
+- **移除演示模式**：删除 `tasks/demo-executor.ts`、`services/demo-seed.ts`；移除 `APP_MODES`/`AppMode`、`SettingsDto.mode`/`demoSeedAvailable`、`TaskContext.mode`/`phaseMs`、`DEMO_DELAY_MS`、`POST /api/demo/seed`、`accounts.connectDemo` 及模式切换重置逻辑；`RunManager` 始终通过 `LiveRuntime` 执行（`BuildApplicationOptions.liveRuntime` 仅用于测试注入）。前端删除模式横幅/模式切换/演示数据入口/相关文案，保留「浏览器自动执行 · 实验性」说明与 noVNC 远程登录入口；任务徽标改为「已适配 / 部分支持 / 未适配」。
+- **测试改造**：新增 `apps/server/tests/fake-live-runtime.ts`（仅测试用，不访问 Microsoft），`createTestApp` 注入；`system.test.ts` 重写为 live-only 设置校验；运行/计划/账号/通知测试改用 `/connect` + 测试运行器；新增 E2E 专用 `scripts/e2e-server.mts`，`scripts/e2e.mjs` 重写为 live-only 流程（不依赖演示种子/模式切换）。
+- **通知渠道**：`NOTIFICATION_TYPES` 扩展为 14 种（Server酱、PushPlus、企业微信、钉钉、飞书、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、Email SMTP、Webhook）；`NotificationService` 增加字段级可选配置校验、各协议请求构造、钉钉加签、飞书签名、SMTP（nodemailer）、响应业务码检查；前端 `NOTIFICATION_TYPE_OPTIONS`/`NOTIFICATION_FIELDS`/`NotificationDialog`/`NotificationsPage` 支持全部渠道与可选字段。
+- **验证**：`pnpm typecheck` 通过；`pnpm test` 8 文件 / **31 项**通过（通知渠道校验/请求格式/SMTP、live-only 设置、运行/调度/通知/解析）；`pnpm build` 通过；`pnpm e2e` 通过（live-only，约 20 秒，账号=2、运行=4、console error 0、5xx 0）。真实账号历史验证见 `docs/DOCKER.md` §9；外部通知渠道真实投递未验证。
+- **文档与截图**：README、docs/SPEC.md、docs/DOCKER.md 更新为 live-only 并补充 14 种通知渠道；docs/screenshots 重新生成（E2E 测试运行器，不含真实账号数据）。Docker 镜像重建并重启默认容器（保留 `rewards-console_rewards-data` 卷）；验证记录见 `docs/DOCKER.md` §9。

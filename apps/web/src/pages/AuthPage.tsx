@@ -132,7 +132,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'setup' }) {
           <h2>{mode === 'setup' ? '先创建你的管理员' : '欢迎回来'}</h2>
           <p className="auth-instructions">
             {mode === 'setup'
-              ? '这是一个只属于你的自托管控制台。设置好管理员后，可以添加账号或载入演示数据。'
+              ? '这是一个只属于你的自托管控制台。设置好管理员后，添加 Rewards 账号并连接浏览器即可开始。'
               : '输入管理员账号和密码，继续查看今天的任务情况。'}
           </p>
 

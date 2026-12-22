@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bell, BellRing, MessageCircle, Pencil, Plus, Send, Trash2, Webhook } from 'lucide-react'
+import { Bell, BellRing, Mail, MessageCircle, Pencil, Plus, Send, Smartphone, Trash2, Webhook } from 'lucide-react'
 import type { NotificationChannelDto, NotificationEvent, NotificationType } from '@rewards-console/contracts'
 import { NotificationDialog } from '../components/NotificationDialog'
 import { useToast } from '../components/Toast'
@@ -23,14 +23,30 @@ const CHANNEL_LABEL: Record<NotificationType, string> = {
   webhook: 'Webhook',
   serverchan: 'Server酱',
   pushplus: 'PushPlus',
+  wecom: '企业微信机器人',
+  dingtalk: '钉钉机器人',
+  feishu: '飞书机器人',
+  bark: 'Bark',
+  ntfy: 'ntfy',
+  gotify: 'Gotify',
+  pushdeer: 'PushDeer',
   telegram: 'Telegram',
+  discord: 'Discord',
+  slack: 'Slack',
+  email: '邮件（SMTP）',
 }
 
 function ChannelGlyph({ type }: { type: NotificationType }) {
   if (type === 'webhook') return <Webhook size={20} aria-hidden="true" />
-  if (type === 'serverchan') return <MessageCircle size={20} aria-hidden="true" />
-  if (type === 'pushplus') return <BellRing size={20} aria-hidden="true" />
-  return <Send size={20} aria-hidden="true" />
+  if (type === 'email') return <Mail size={20} aria-hidden="true" />
+  if (type === 'serverchan' || type === 'pushplus' || type === 'wecom' || type === 'dingtalk' || type === 'feishu') {
+    return <MessageCircle size={20} aria-hidden="true" />
+  }
+  if (type === 'bark' || type === 'ntfy' || type === 'gotify' || type === 'pushdeer') {
+    return <Smartphone size={20} aria-hidden="true" />
+  }
+  if (type === 'telegram' || type === 'discord' || type === 'slack') return <Send size={20} aria-hidden="true" />
+  return <BellRing size={20} aria-hidden="true" />
 }
 
 function eventTone(event: NotificationEvent): 'success' | 'warning' | 'danger' | 'info' {
@@ -114,7 +130,7 @@ export function NotificationsPage() {
     <PageHeader
       eyebrow="通知"
       title="让它来告诉你结果"
-      description="运行成功、部分完成、失败或需要你处理时，把结果发送到 Webhook、Server酱、PushPlus 或 Telegram。配置只在服务端加密保存，页面不会回显密钥。"
+      description="运行成功、部分完成、失败或需要你处理时，把结果发送到 Server酱、PushPlus、企业微信、钉钉、飞书、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、邮件或 Webhook。配置只在服务端加密保存，页面不会回显密钥。"
       actions={
         <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={openCreate}>
           添加通知渠道

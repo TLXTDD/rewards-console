@@ -1,12 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, KeyRound, Monitor, Save, ShieldAlert, Sparkles } from 'lucide-react'
-import type { AppMode, SettingsDto } from '@rewards-console/contracts'
+import { ExternalLink, KeyRound, Monitor, Save, ShieldAlert } from 'lucide-react'
+import type { SettingsDto } from '@rewards-console/contracts'
 import { useToast } from '../components/Toast'
 import {
   Button,
   Callout,
-  ConfirmDialog,
   ErrorState,
   Field,
   Input,
@@ -17,7 +16,6 @@ import {
 } from '../components/ui'
 import { api, getErrorMessage } from '../lib/api'
 import { TIMEZONE_OPTIONS } from '../lib/constants'
-import { cn } from '../lib/cn'
 
 export function SettingsPage() {
   const queryClient = useQueryClient()
@@ -25,9 +23,6 @@ export function SettingsPage() {
   const [timezone, setTimezone] = useState('Asia/Shanghai')
   const [maxConcurrency, setMaxConcurrency] = useState(1)
   const [saving, setSaving] = useState(false)
-  const [confirmMode, setConfirmMode] = useState<AppMode | null>(null)
-  const [modeBusy, setModeBusy] = useState(false)
-  const [seedBusy, setSeedBusy] = useState(false)
 
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -41,7 +36,6 @@ export function SettingsPage() {
   })
 
   const settings = settingsQuery.data
-  const mode = settings?.mode ?? 'demo'
 
   useEffect(() => {
     if (!settings) return
@@ -52,7 +46,7 @@ export function SettingsPage() {
   if (settingsQuery.isLoading) {
     return (
       <div className="page-stack">
-        <PageHeader eyebrow="系统偏好" title="设置" description="运行模式、时区、并发与管理员安全。" />
+        <PageHeader eyebrow="系统偏好" title="设置" description="时区、并发、浏览器运行说明与管理员安全。" />
         <div className="card">
           <LoadingBlock lines={6} />
         </div>
@@ -63,7 +57,7 @@ export function SettingsPage() {
   if (settingsQuery.isError || !settings) {
     return (
       <div className="page-stack">
-        <PageHeader eyebrow="系统偏好" title="设置" description="运行模式、时区、并发与管理员安全。" />
+        <PageHeader eyebrow="系统偏好" title="设置" description="时区、并发、浏览器运行说明与管理员安全。" />
         <ErrorState message={getErrorMessage(settingsQuery.error)} onRetry={() => void settingsQuery.refetch()} />
       </div>
     )
@@ -91,40 +85,6 @@ export function SettingsPage() {
       toast.push(getErrorMessage(caught), 'error')
     } finally {
       setSaving(false)
-    }
-  }
-
-  async function handleModeChange() {
-    if (!confirmMode || modeBusy) return
-    setModeBusy(true)
-    try {
-      await api.patch<SettingsDto>('/api/settings', { mode: confirmMode })
-      await queryClient.invalidateQueries()
-      toast.push(
-        confirmMode === 'live'
-          ? '已切换到真实模式。请先到账号页为账号完成登录。'
-          : '已切换到演示模式，账号会话已重置，请重新连接演示会话。',
-        'success',
-      )
-      setConfirmMode(null)
-    } catch (caught) {
-      toast.push(getErrorMessage(caught), 'error')
-    } finally {
-      setModeBusy(false)
-    }
-  }
-
-  async function handleSeed() {
-    if (seedBusy) return
-    setSeedBusy(true)
-    try {
-      await api.post('/api/demo/seed')
-      await queryClient.invalidateQueries()
-      toast.push('演示数据已载入', 'success')
-    } catch (caught) {
-      toast.push(getErrorMessage(caught), 'error')
-    } finally {
-      setSeedBusy(false)
     }
   }
 
@@ -159,100 +119,34 @@ export function SettingsPage() {
       <PageHeader
         eyebrow="系统偏好"
         title="设置"
-        description="控制这个控制台如何运行。切换运行模式会重置账号的会话状态，改动前请先读一下说明。"
+        description="控制这个控制台的运行方式、时区与管理员安全。"
       />
-
-      {settings.demoSeedAvailable ? (
-        <section className="card seed-card">
-          <div className="seed-card-copy">
-            <span className="seed-icon">
-              <Sparkles size={20} aria-hidden="true" />
-            </span>
-            <div>
-              <h2>想先看看完整界面？</h2>
-              <p>当前是演示模式，还没有任何账号。载入演示数据会创建 3 个示例账号、30 天积分快照、历史运行和 2 个启用计划。</p>
-            </div>
-          </div>
-          <Button variant="secondary" icon={<Sparkles size={16} aria-hidden="true" />} loading={seedBusy} onClick={() => void handleSeed()}>
-            载入演示数据
-          </Button>
-        </section>
-      ) : null}
 
       <section className="card settings-card">
         <div className="card-head">
           <div>
-            <h2>运行模式</h2>
-            <p>
-              {settings.liveDesktopUrl
-                ? '演示模式在本地模拟；真实模式通过远程桌面中的 Chromium 访问 Microsoft Rewards。'
-                : '演示模式在本地模拟；真实模式通过本机 Chromium 访问 Microsoft Rewards。'}
-            </p>
+            <h2>浏览器自动执行</h2>
+            <p>所有任务都通过 Playwright Chromium 访问 Microsoft Rewards。</p>
           </div>
-          <Pill tone={mode === 'demo' ? 'lime' : 'warning'}>{mode === 'demo' ? '当前：演示模式' : '当前：真实模式'}</Pill>
+          <Pill tone="warning">
+            <ShieldAlert size={13} aria-hidden="true" /> 实验性
+          </Pill>
         </div>
-
-        <div className="mode-options">
-          <article className={cn('mode-option', mode === 'demo' && 'is-current')}>
-            <div className="mode-option-head">
-              <span className="mode-option-icon mode-option-icon-demo">
-                <Sparkles size={20} aria-hidden="true" />
-              </span>
-              <div>
-                <h3>演示模式</h3>
-                <p>本地模拟，不访问 Microsoft</p>
-              </div>
-              {mode === 'demo' ? <Pill tone="success">当前模式</Pill> : null}
-            </div>
-            <ul>
-              <li>任务、步骤与积分都是本地模拟；通知会按配置真实发送。</li>
-              <li>适合先体验界面、调度和任务流程。</li>
-              <li>不需要真实账号，也不会发起外部请求。</li>
-            </ul>
-            {mode !== 'demo' ? (
-              <Button variant="secondary" onClick={() => setConfirmMode('demo')}>
-                切换到演示模式
-              </Button>
-            ) : (
-              <span className="mode-current-note">正在使用演示模式</span>
-            )}
-          </article>
-
-          <article className={cn('mode-option', mode === 'live' && 'is-current')}>
-            <div className="mode-option-head">
-              <span className="mode-option-icon mode-option-icon-live">
-                <ShieldAlert size={20} aria-hidden="true" />
-              </span>
-              <div>
-                <h3>真实模式 <span className="experimental-tag">实验性</span></h3>
-                <p>{settings.liveDesktopUrl ? '远程桌面 Chromium · 真实访问' : '本机 Playwright Chromium · 真实访问'}</p>
-              </div>
-              {mode === 'live' ? <Pill tone="success">当前模式</Pill> : null}
-            </div>
-            <ul>
-              <li>已适配「会话体检」「每日活动」「必应搜索打卡」「活动与连续打卡」与「日常任务」；移动应用签到是 Bing 手机 App 专属（网页「立即签入」只跳转 App 下载页），Edge 激活等仍需手动完成，站点改版时可能失败。</li>
-              <li>
-                {`每个账号使用独立的 Chromium profile；保存密码的账号会自动尝试登录，验证码、二次验证或自动填写失败时需手动完成${
-                  settings.liveDesktopUrl ? '（打开下方远程登录桌面）' : '（登录窗口会在运行服务的本机弹出）'
-                }。`}
-              </li>
-              <li>自动完成任务可能违反 Microsoft Rewards 使用条款，账号可能被限制。不提供验证码绕过、指纹伪装或代理轮换。</li>
-            </ul>
-            {mode !== 'live' ? (
-              <Button variant="danger" onClick={() => setConfirmMode('live')}>
-                切换到真实模式
-              </Button>
-            ) : (
-              <span className="mode-current-note">正在使用真实模式 · 请先到账号页重新登录</span>
-            )}
-          </article>
-        </div>
+        <ul className="settings-feature-list">
+          <li>已适配「会话体检」「每日活动」「必应搜索打卡」「活动与连续打卡」与「日常任务」；移动应用签到是 Bing 手机 App 专属（网页「立即签入」只跳转 App 下载页），Edge 激活等仍需手动完成，站点改版时可能失败。</li>
+          <li>
+            {`每个账号使用独立的 Chromium profile；保存密码的账号会自动尝试登录，验证码、二次验证或自动填写失败时需手动完成${
+              settings.liveDesktopUrl ? '（打开下方远程登录桌面）' : '（登录窗口会在运行服务的本机弹出）'
+            }。`}
+          </li>
+          <li>自动完成任务可能违反 Microsoft Rewards 使用条款，账号可能被限制。不提供验证码绕过、指纹伪装或代理轮换。</li>
+        </ul>
 
         {settings.liveDesktopUrl ? (
           <Callout tone="info" icon={<Monitor size={18} aria-hidden="true" />}>
-            <strong>真实模式：通过远程登录桌面操作 Chromium</strong>
+            <strong>通过远程登录桌面操作 Chromium</strong>
             <p>
-              当前服务运行在 Docker 或远程环境中。切换到真实模式后，先到账号详情点「连接账号」，再打开远程登录桌面（noVNC）；保存了密码的账号会自动尝试登录，验证码、二次验证或自动填写未成功时请在
+              当前服务运行在 Docker 或远程环境中。到账号详情点「连接账号」后，打开远程登录桌面（noVNC）；保存了密码的账号会自动尝试登录，验证码、二次验证或自动填写未成功时请在
               Chromium 窗口中手动完成。登录窗口最长保留 10 分钟；登录成功后账号会自动变为已连接。
             </p>
             <p>
@@ -261,12 +155,12 @@ export function SettingsPage() {
               </a>
             </p>
           </Callout>
-        ) : null}
-
-        <Callout tone="warning">
-          <strong>切换模式会重置账号会话</strong>
-          <p>所有账号的会话状态会变为「待登录」，需要重新连接。这是为了避免把演示会话误当作真实浏览器会话。账号、任务配置和历史记录会保留。</p>
-        </Callout>
+        ) : (
+          <Callout tone="neutral" icon={<Monitor size={18} aria-hidden="true" />}>
+            <strong>登录窗口会在运行服务的本机弹出</strong>
+            <p>每个账号使用独立的 Chromium profile。到账号详情点「连接账号」，在弹出的 Chromium 窗口中完成登录或验证。</p>
+          </Callout>
+        )}
       </section>
 
       <section className="card settings-card">
@@ -370,21 +264,6 @@ export function SettingsPage() {
         <span>单管理员 · 自托管 · SQLite</span>
         <span>{settings.stats.accounts} 个账号 · {settings.stats.runs} 条运行 · {settings.stats.schedules} 个计划</span>
       </div>
-
-      <ConfirmDialog
-        open={confirmMode !== null}
-        onClose={() => setConfirmMode(null)}
-        onConfirm={() => void handleModeChange()}
-        title={confirmMode === 'live' ? '切换到真实模式？' : '切换到演示模式？'}
-        description={
-          confirmMode === 'live'
-            ? '切换后所有账号的会话状态会重置为「待登录」。真实模式会用 Chromium 访问 Microsoft，已适配会话体检、每日活动、必应搜索打卡、活动进度核对与日常任务；移动应用签到（Bing 手机 App 专属）、Edge 激活等仍需手动完成。请确认你了解账号风险，并手动完成登录或校验。'
-            : '切换后所有账号的会话状态会重置为「待登录」，你需要重新连接演示会话。演示模式不会访问 Microsoft，任务与积分都是模拟数据。已有账号、任务配置和历史记录会保留。'
-        }
-        confirmLabel={confirmMode === 'live' ? '切换并重置会话' : '切换到演示模式'}
-        tone={confirmMode === 'live' ? 'danger' : 'primary'}
-        busy={modeBusy}
-      />
     </div>
   )
 }

@@ -41,7 +41,6 @@ export function AccountsPage() {
   })
 
   const accounts = accountsQuery.data ?? []
-  const mode = settingsQuery.data?.mode ?? 'demo'
   const liveDesktopUrl = settingsQuery.data?.liveDesktopUrl ?? null
   const filteredAccounts = useMemo(() => {
     const keyword = query.trim().toLowerCase()
@@ -120,7 +119,7 @@ export function AccountsPage() {
           <EmptyState
             icon={<Users size={26} aria-hidden="true" />}
             title="还没有账号"
-            description="添加一个 Microsoft Rewards 账号后，可以为它连接会话、启用任务并安排计划。第一次使用也可以先在概览页载入演示数据。"
+            description="添加一个 Microsoft Rewards 账号后，可以为它连接会话、启用任务并安排计划。"
             action={
               <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={openCreate}>
                 添加第一个账号
@@ -141,9 +140,9 @@ export function AccountsPage() {
   return (
     <div className="page-stack">
       {header}
-      {mode === 'live' && liveDesktopUrl ? (
+      {liveDesktopUrl ? (
         <Callout tone="info" icon={<Monitor size={18} aria-hidden="true" />}>
-          <strong>真实模式：登录在远程桌面中完成</strong>
+          <strong>登录在远程桌面中完成</strong>
           <p>
             {`点击账号旁的「连接」后，Chromium 会在服务器上的虚拟桌面中打开；保存了密码的账号会自动尝试登录。请打开远程登录桌面（noVNC）查看，如出现验证码、二次验证或自动填写未成功，请在 Chromium 窗口中手动完成。登录成功后账号会自动变为「已连接」。`}
           </p>

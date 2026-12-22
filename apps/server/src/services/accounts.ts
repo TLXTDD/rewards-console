@@ -243,11 +243,6 @@ export class AccountsService {
     return this.getDto(id)
   }
 
-  connectDemo(id: string): AccountDto {
-    this.requireRow(id)
-    return this.setSessionState(id, 'connected', '演示会话已连接（不会访问 Microsoft）', { checkedNow: true })
-  }
-
   disconnect(id: string): AccountDto {
     this.requireRow(id)
     this.db

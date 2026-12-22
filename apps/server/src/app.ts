@@ -16,8 +16,8 @@ import { ensureAccountTaskDefaults } from './services/task-settings'
 import { NotificationService } from './services/notifications'
 import { RunManager } from './services/runs'
 import { ScheduleService } from './services/scheduler'
-import { DemoSeedService } from './services/demo-seed'
 import { PlaywrightLiveRuntime } from './tasks/live-runtime'
+import type { LiveRuntime } from './tasks/live-runtime'
 import type { AppContext } from './app-context'
 import { registerAuthRoutes } from './routes/auth'
 import { registerAccountRoutes } from './routes/accounts'
@@ -32,6 +32,8 @@ export interface BuildApplicationOptions extends AppConfigOverrides {
   logger?: boolean
   masterKey?: Buffer
   liveHeadless?: boolean
+  /** 测试注入的浏览器运行器；生产环境始终使用 PlaywrightLiveRuntime。 */
+  liveRuntime?: LiveRuntime
 }
 
 export interface BuiltApplication {
@@ -54,23 +56,23 @@ export async function buildApplication(options: BuildApplicationOptions = {}): P
   const accounts = new AccountsService(db, masterKey)
   ensureAccountTaskDefaults(db)
   const notifications = new NotificationService(db, masterKey)
-  const liveRuntime = new PlaywrightLiveRuntime({
-    dataDir: config.dataDir,
-    accounts,
-    headless: options.liveHeadless,
-    desktopUrl: config.liveDesktopUrl,
-  })
+  const liveRuntime: LiveRuntime =
+    options.liveRuntime ??
+    new PlaywrightLiveRuntime({
+      dataDir: config.dataDir,
+      accounts,
+      headless: options.liveHeadless,
+      desktopUrl: config.liveDesktopUrl,
+    })
   const runs = new RunManager({
     db,
     bus,
     accounts,
     settings,
-    demoDelayMs: config.demoDelayMs,
     liveRuntime,
     onRunFinished: (detail) => notifications.notifyRunFinished(detail),
   })
   const schedules = new ScheduleService({ db, accounts, runs })
-  const demoSeed = new DemoSeedService(db, accounts, settings, schedules)
 
   const ctx: AppContext = {
     config,
@@ -83,7 +85,6 @@ export async function buildApplication(options: BuildApplicationOptions = {}): P
     runs,
     schedules,
     notifications,
-    demoSeed,
     liveRuntime,
   }
 
@@ -188,7 +189,7 @@ export async function buildApplication(options: BuildApplicationOptions = {}): P
     try {
       await liveRuntime.close()
     } catch (error) {
-      console.warn('[服务端] 关闭真实模式运行时出错：', errorMessage(error))
+      console.warn('[服务端] 关闭浏览器运行时出错：', errorMessage(error))
     }
     try {
       db.close()

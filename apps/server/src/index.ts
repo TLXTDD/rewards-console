@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { REPO_ROOT, loadConfig } from './config'
+import { REPO_ROOT } from './config'
 import { buildApplication } from './app'
 
 try {
@@ -8,18 +8,12 @@ try {
   // .env 是可选配置；不存在时直接使用默认值。
 }
 
-const preview = loadConfig()
-
 const { app, ctx } = await buildApplication({ serveStatic: true })
 
 app.addHook('onListen', async () => {
   console.log(`[rewards-console] API 已就绪：http://${ctx.config.host}:${ctx.config.port}`)
   console.log(`[rewards-console] 数据目录：${ctx.config.dataDir}`)
-  if (ctx.settings.get().mode === 'demo') {
-    console.log('[rewards-console] 当前模式：演示 — 任务为本地模拟，不会联系 Microsoft 账号')
-  } else {
-    console.log('[rewards-console] 当前模式：真实 — Playwright 浏览器任务为实验性功能')
-  }
+  console.log('[rewards-console] 浏览器自动执行已启用：Playwright Chromium（实验性功能）')
 })
 
 try {
@@ -29,8 +23,6 @@ try {
   await app.close().catch(() => {})
   process.exit(1)
 }
-
-void preview
 
 let closing = false
 const shutdown = async (signal: string): Promise<void> => {

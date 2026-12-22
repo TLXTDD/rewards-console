@@ -1,4 +1,4 @@
-import type { AccountDto, AppMode, LogLevel, TaskConfig, TaskMeta } from '@rewards-console/contracts'
+import type { AccountDto, LogLevel, TaskConfig, TaskMeta } from '@rewards-console/contracts'
 import { AbortRunError } from '../lib/errors'
 
 export interface TaskDefinition extends TaskMeta {}
@@ -28,8 +28,6 @@ export interface TaskContext {
   runId: string
   account: AccountDto
   config: TaskConfig
-  mode: AppMode
-  phaseMs: number
   signal: AbortSignal
   log: (level: LogLevel, message: string, data?: Record<string, unknown>) => void
   sleep: (ms: number) => Promise<void>

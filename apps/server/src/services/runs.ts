@@ -18,7 +18,6 @@ import type { RunEventBus } from '../lib/event-bus'
 import { newId } from '../lib/crypto'
 import { dateKeyInTimezone, nowIso } from '../lib/time'
 import { applyTaskConfig, getTaskMeta, listTaskMeta } from '../tasks/catalog'
-import { executeDemoTask } from '../tasks/demo-executor'
 import type { TaskContext, TaskDefinition, TaskResult } from '../tasks/types'
 import { abortableSleep } from '../tasks/types'
 import type { AccountsService, AccountRow } from './accounts'
@@ -79,8 +78,7 @@ export interface RunManagerDeps {
   bus: RunEventBus
   accounts: AccountsService
   settings: SettingsService
-  demoDelayMs: number
-  liveRuntime?: LiveRuntime
+  liveRuntime: LiveRuntime
   onRunFinished?: (detail: RunDetailDto) => void | Promise<void>
 }
 
@@ -485,32 +483,17 @@ export class RunManager {
     }
 
     const settings = this.deps.settings.get()
-    const mode = settings.mode
     let liveSession: LiveRunSession | null = null
-    const liveRuntime: LiveRuntime | undefined = this.deps.liveRuntime
-
-    if (mode === 'live') {
-      if (!liveRuntime) {
-        this.finishEarly(
-          runId,
-          account,
-          'failed',
-          '真实模式运行器不可用，请检查服务端的 Playwright 运行环境。',
-          '真实模式运行器不可用',
-        )
+    try {
+      liveSession = await this.deps.liveRuntime.createSession(this.deps.accounts.toDto(account), runId)
+    } catch (error) {
+      if (signal.aborted) {
+        await this.finalizeCancelled(runId, account)
         return
       }
-      try {
-        liveSession = await liveRuntime.createSession(this.deps.accounts.toDto(account), runId)
-      } catch (error) {
-        if (signal.aborted) {
-          await this.finalizeCancelled(runId, account)
-          return
-        }
-        const message = `无法启动真实模式浏览器：${errorMessage(error)}`
-        this.finishEarly(runId, account, 'failed', message, '真实模式会话启动失败')
-        return
-      }
+      const message = `无法启动浏览器：${errorMessage(error)}`
+      this.finishEarly(runId, account, 'failed', message, '浏览器会话启动失败')
+      return
     }
 
     let needsHuman = false
@@ -568,8 +551,6 @@ export class RunManager {
             runId,
             account: this.deps.accounts.toDto(account),
             config,
-            mode,
-            phaseMs: this.deps.demoDelayMs,
             signal,
             log: (level, message, data) => {
               this.appendLog(runId, level, message, data)
@@ -577,10 +558,7 @@ export class RunManager {
             sleep: (ms) => abortableSleep(ms, signal),
           }
           try {
-            result =
-              mode === 'demo'
-                ? await executeDemoTask(definition, ctx)
-                : await liveSession!.executeTask(definition, ctx)
+            result = await liveSession!.executeTask(definition, ctx)
           } catch (error) {
             if (signal.aborted || error instanceof AbortRunError) {
               this.markCancelled(runId, remaining)

@@ -20,7 +20,6 @@ function settingsDto(ctx: AppContext, username: string): SettingsDto {
       runs: count(ctx.db, 'runs'),
       schedules: count(ctx.db, 'schedules'),
     },
-    demoSeedAvailable: ctx.demoSeed.available(),
     liveDesktopUrl: ctx.config.liveDesktopUrl,
   }
 }
@@ -45,6 +44,4 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext): voi
     if (next.maxConcurrency !== before.maxConcurrency) ctx.runs.kick()
     return settingsDto(ctx, request.authUser?.username ?? 'admin')
   })
-
-  app.post('/api/demo/seed', async () => ctx.demoSeed.seed())
 }

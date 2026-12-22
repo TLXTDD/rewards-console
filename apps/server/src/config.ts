@@ -13,7 +13,6 @@ export interface AppConfig {
   port: number
   host: string
   cookieSecure: boolean
-  demoDelayMs: number
   webDistDir: string
   version: string
   /** 容器/远程部署时 noVNC 登录桌面的地址；本机运行时为 null。 */
@@ -26,7 +25,6 @@ export interface AppConfigOverrides {
   port?: number
   host?: string
   cookieSecure?: boolean
-  demoDelayMs?: number
   webDistDir?: string
   version?: string
   liveDesktopUrl?: string | null
@@ -72,7 +70,6 @@ export function loadConfig(overrides: AppConfigOverrides = {}): AppConfig {
     port: overrides.port ?? numberFromEnv(env.PORT, 4310),
     host: overrides.host ?? env.HOST ?? '127.0.0.1',
     cookieSecure: overrides.cookieSecure ?? env.COOKIE_SECURE === 'true',
-    demoDelayMs: overrides.demoDelayMs ?? numberFromEnv(env.DEMO_DELAY_MS, 220),
     webDistDir: overrides.webDistDir ?? path.join(repoRoot, 'apps/web/dist'),
     version: overrides.version ?? readVersion(repoRoot),
     liveDesktopUrl:

@@ -3,12 +3,11 @@ import type { Db } from './db/database'
 import type { RunEventBus } from './lib/event-bus'
 import type { AccountsService } from './services/accounts'
 import type { AuthService } from './services/auth'
-import type { DemoSeedService } from './services/demo-seed'
 import type { NotificationService } from './services/notifications'
 import type { RunManager } from './services/runs'
 import type { ScheduleService } from './services/scheduler'
 import type { SettingsService } from './services/settings'
-import type { PlaywrightLiveRuntime } from './tasks/live-runtime'
+import type { LiveRuntime } from './tasks/live-runtime'
 
 export interface AppContext {
   config: AppConfig
@@ -21,6 +20,5 @@ export interface AppContext {
   runs: RunManager
   schedules: ScheduleService
   notifications: NotificationService
-  demoSeed: DemoSeedService
-  liveRuntime: PlaywrightLiveRuntime
+  liveRuntime: LiveRuntime
 }

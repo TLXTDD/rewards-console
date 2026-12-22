@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { RunDto, ScheduleDto } from '@rewards-console/contracts'
 import {
   clientFor,
-  connectDemo,
+  connectAccount,
   createAccount,
   createTestApp,
   setupAdmin,
@@ -28,8 +28,8 @@ describe('计划', () => {
     const first = await createAccount(client, { email: 'schedule-a@example.com' })
     const second = await createAccount(client, { email: 'schedule-b@example.com' })
     await createAccount(client, { email: 'schedule-c@example.com' }) // 保持未连接状态
-    await connectDemo(client, first.id)
-    await connectDemo(client, second.id)
+    await connectAccount(client, first.id)
+    await connectAccount(client, second.id)
 
     const invalidCron = await client.post('/api/schedules', {
       name: '错误',
@@ -131,7 +131,7 @@ describe('计划', () => {
     const cookie = await setupAdmin(testApp.app)
     const client = clientFor(testApp.app, cookie)
     const account = await createAccount(client, { email: 'cron-live@example.com' })
-    await connectDemo(client, account.id)
+    await connectAccount(client, account.id)
 
     const created = await client.post('/api/schedules', {
       name: '每秒测试',

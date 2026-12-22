@@ -1,3 +1,5 @@
+import { createHmac } from 'node:crypto'
+import nodemailer from 'nodemailer'
 import type {
   NotificationChannelDto,
   NotificationCreateInput,
@@ -27,11 +29,41 @@ interface ChannelConfig {
   [key: string]: string
 }
 
-const CONFIG_FIELDS: Record<NotificationType, string[]> = {
-  webhook: ['url'],
-  serverchan: ['sendKey'],
-  pushplus: ['token'],
-  telegram: ['botToken', 'chatId'],
+type FieldKind = 'text' | 'url' | 'email' | 'emails' | 'port'
+
+interface FieldSpec {
+  key: string
+  kind?: FieldKind
+  /** 可选字段留空时不保存；其它字段必须填写。 */
+  required?: boolean
+}
+
+const CONFIG_FIELDS: Record<NotificationType, FieldSpec[]> = {
+  serverchan: [{ key: 'sendKey' }],
+  pushplus: [{ key: 'token' }],
+  wecom: [{ key: 'webhookUrl', kind: 'url' }],
+  dingtalk: [{ key: 'webhookUrl', kind: 'url' }, { key: 'secret', required: false }],
+  feishu: [{ key: 'webhookUrl', kind: 'url' }, { key: 'secret', required: false }],
+  bark: [{ key: 'key' }, { key: 'serverUrl', kind: 'url', required: false }],
+  ntfy: [
+    { key: 'topic' },
+    { key: 'serverUrl', kind: 'url', required: false },
+    { key: 'token', required: false },
+  ],
+  gotify: [{ key: 'serverUrl', kind: 'url' }, { key: 'appToken' }],
+  pushdeer: [{ key: 'pushkey' }, { key: 'serverUrl', kind: 'url', required: false }],
+  telegram: [{ key: 'botToken' }, { key: 'chatId' }],
+  discord: [{ key: 'webhookUrl', kind: 'url' }],
+  slack: [{ key: 'webhookUrl', kind: 'url' }],
+  email: [
+    { key: 'host' },
+    { key: 'port', kind: 'port' },
+    { key: 'user' },
+    { key: 'pass' },
+    { key: 'from', kind: 'email' },
+    { key: 'to', kind: 'emails' },
+  ],
+  webhook: [{ key: 'url', kind: 'url' }],
 }
 
 const DEFAULT_EVENTS: NotificationEvent[] = ['run.partial', 'run.failed', 'run.needs_human']
@@ -50,6 +82,8 @@ const STATUS_EVENT: Partial<Record<string, NotificationEvent>> = {
   needs_human: 'run.needs_human',
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
 function validateConfig(type: NotificationType, raw: unknown): ChannelConfig {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw badRequest('VALIDATION_ERROR', '请填写通知渠道配置')
@@ -57,24 +91,61 @@ function validateConfig(type: NotificationType, raw: unknown): ChannelConfig {
   const input = raw as Record<string, unknown>
   const config: ChannelConfig = {}
   for (const field of CONFIG_FIELDS[type]) {
-    const value = input[field]
-    if (typeof value !== 'string' || value.trim() === '') {
-      throw badRequest('VALIDATION_ERROR', `通知渠道缺少配置项：${field}`)
+    const rawValue = input[field.key]
+    const value = typeof rawValue === 'string' ? rawValue.trim() : ''
+    if (value === '') {
+      if (field.required !== false) {
+        throw badRequest('VALIDATION_ERROR', `通知渠道缺少配置项：${field.key}`)
+      }
+      continue
     }
-    config[field] = value.trim()
-  }
-  if (type === 'webhook') {
-    let parsed: URL
-    try {
-      parsed = new URL(config.url!)
-    } catch {
-      throw badRequest('VALIDATION_ERROR', 'Webhook 地址不是合法 URL')
+    if (field.kind === 'url') {
+      let parsed: URL
+      try {
+        parsed = new URL(value)
+      } catch {
+        throw badRequest('VALIDATION_ERROR', `「${field.key}」不是合法 URL`)
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw badRequest('VALIDATION_ERROR', `「${field.key}」只支持 http 或 https 地址`)
+      }
+    } else if (field.kind === 'email' && !EMAIL_RE.test(value)) {
+      throw badRequest('VALIDATION_ERROR', `「${field.key}」不是合法邮箱地址`)
+    } else if (field.kind === 'emails') {
+      const addresses = value.split(/[,;，；\s]+/).filter(Boolean)
+      if (addresses.length === 0 || addresses.some((address) => !EMAIL_RE.test(address))) {
+        throw badRequest('VALIDATION_ERROR', `「${field.key}」需要填写一个或多个合法邮箱地址`)
+      }
+    } else if (field.kind === 'port') {
+      const port = Number(value)
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        throw badRequest('VALIDATION_ERROR', `「${field.key}」需要是 1–65535 的端口号`)
+      }
     }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      throw badRequest('VALIDATION_ERROR', 'Webhook 只支持 http 或 https 地址')
-    }
+    config[field.key] = value
   }
   return config
+}
+
+function clip(value: string, max: number): string {
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value
+}
+
+function postJson(url: string, body: unknown, headers: Record<string, string>, signal: AbortSignal): Promise<Response> {
+  return fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+    signal,
+  })
+}
+
+function formatText(title: string, text: string): string {
+  return `${title}\n\n${text}`
+}
+
+function defaultServerUrl(raw: string | undefined, fallback: string): string {
+  return (raw?.trim() || fallback).replace(/\/+$/, '')
 }
 
 export class NotificationService {
@@ -101,7 +172,7 @@ export class NotificationService {
       type: row.type,
       enabled: row.enabled === 1,
       events: parseJson<NotificationEvent[]>(row.events_json, []),
-      configuredFields: CONFIG_FIELDS[row.type].filter((field) => Boolean(config[field])),
+      configuredFields: CONFIG_FIELDS[row.type].map((field) => field.key).filter((field) => Boolean(config[field])),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }
@@ -130,7 +201,9 @@ export class NotificationService {
     const row = this.rowById(id)
     const type = input.type ?? row.type
     const oldConfig = decryptJson<ChannelConfig>(row.config_enc, this.masterKey, {})
-    const nextRawConfig = { ...oldConfig, ...(input.config ?? {}) }
+    // 更换渠道类型时不沿用旧类型的配置，避免同名 key（如 token）被错误带入新渠道。
+    const baseConfig = type === row.type ? oldConfig : {}
+    const nextRawConfig = { ...baseConfig, ...(input.config ?? {}) }
     const config = validateConfig(type, nextRawConfig)
     const events = input.events ?? parseJson<NotificationEvent[]>(row.events_json, [])
     this.db
@@ -156,51 +229,203 @@ export class NotificationService {
     if (result.changes === 0) throw notFound('通知渠道不存在')
   }
 
+  private async deliverEmail(config: ChannelConfig, title: string, text: string): Promise<void> {
+    const port = Number(config.port)
+    const transport = nodemailer.createTransport({
+      host: config.host,
+      port,
+      secure: port === 465,
+      auth: { user: config.user, pass: config.pass },
+      connectionTimeout: 8_000,
+      greetingTimeout: 8_000,
+      socketTimeout: 12_000,
+    })
+    try {
+      await transport.sendMail({
+        from: config.from,
+        to: config.to,
+        subject: title,
+        text,
+      })
+    } finally {
+      transport.close()
+    }
+  }
+
+  private async sendHttp(
+    type: Exclude<NotificationType, 'email'>,
+    config: ChannelConfig,
+    title: string,
+    text: string,
+    eventName: string,
+    timeout: AbortSignal,
+  ): Promise<{ response: Response; label: string; check?: (json: any) => boolean }> {
+    const plain = formatText(title, text)
+    switch (type) {
+      case 'webhook':
+        return {
+          response: await postJson(config.url!, { event: eventName, title, text, timestamp: nowIso() }, {}, timeout),
+          label: 'Webhook',
+        }
+      case 'serverchan':
+        return {
+          response: await fetch(`https://sctapi.ftqq.com/${encodeURIComponent(config.sendKey!)}.send`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ title, desp: text }).toString(),
+            signal: timeout,
+          }),
+          label: 'Server酱',
+          check: (json) => json.code === undefined || json.code === 0,
+        }
+      case 'pushplus':
+        return {
+          response: await postJson('https://www.pushplus.plus/send', { token: config.token, title, content: text, template: 'markdown' }, {}, timeout),
+          label: 'PushPlus',
+          check: (json) => json.code === undefined || json.code === 200,
+        }
+      case 'wecom':
+        return {
+          response: await postJson(
+            config.webhookUrl!,
+            { msgtype: 'markdown', markdown: { content: clip(`### ${title}\n\n${text}`, 4000) } },
+            {},
+            timeout,
+          ),
+          label: '企业微信机器人',
+          check: (json) => json.errcode === undefined || json.errcode === 0,
+        }
+      case 'dingtalk': {
+        let url = config.webhookUrl!
+        if (config.secret) {
+          const timestamp = Date.now()
+          const sign = createHmac('sha256', config.secret).update(`${timestamp}\n${config.secret}`).digest('base64')
+          url += `${url.includes('?') ? '&' : '?'}timestamp=${timestamp}&sign=${encodeURIComponent(sign)}`
+        }
+        return {
+          response: await postJson(
+            url,
+            { msgtype: 'markdown', markdown: { title: clip(title, 60), text: clip(plain, 4500) } },
+            {},
+            timeout,
+          ),
+          label: '钉钉机器人',
+          check: (json) => json.errcode === undefined || json.errcode === 0,
+        }
+      }
+      case 'feishu': {
+        const body: Record<string, unknown> = { msg_type: 'text', content: { text: clip(plain, 4000) } }
+        if (config.secret) {
+          const timestamp = String(Math.floor(Date.now() / 1000))
+          body.timestamp = timestamp
+          body.sign = createHmac('sha256', `${timestamp}\n${config.secret}`).update('').digest('base64')
+        }
+        return {
+          response: await postJson(config.webhookUrl!, body, {}, timeout),
+          label: '飞书机器人',
+          check: (json) => {
+            const code = json.code ?? json.StatusCode
+            return code === undefined || code === 0
+          },
+        }
+      }
+      case 'bark': {
+        const base = defaultServerUrl(config.serverUrl, 'https://api.day.app')
+        return {
+          response: await postJson(`${base}/push`, { device_key: config.key, title, body: text, group: 'Rewards Console' }, {}, timeout),
+          label: 'Bark',
+          check: (json) => json.code === undefined || json.code === 200,
+        }
+      }
+      case 'ntfy': {
+        const base = defaultServerUrl(config.serverUrl, 'https://ntfy.sh')
+        const headers: Record<string, string> = config.token ? { authorization: `Bearer ${config.token}` } : {}
+        return {
+          response: await postJson(base, { topic: config.topic, title, message: text }, headers, timeout),
+          label: 'ntfy',
+        }
+      }
+      case 'gotify': {
+        const base = config.serverUrl!.replace(/\/+$/, '')
+        return {
+          response: await postJson(`${base}/message?token=${encodeURIComponent(config.appToken!)}`, { title, message: text, priority: 5 }, {}, timeout),
+          label: 'Gotify',
+        }
+      }
+      case 'pushdeer': {
+        const base = defaultServerUrl(config.serverUrl, 'https://api2.pushdeer.com')
+        return {
+          response: await postJson(`${base}/message/push`, { pushkey: config.pushkey, text: title, desp: text, type: 'markdown' }, {}, timeout),
+          label: 'PushDeer',
+          check: (json) => json.code === undefined || json.code === 0,
+        }
+      }
+      case 'telegram':
+        return {
+          response: await postJson(
+            `https://api.telegram.org/bot${config.botToken}/sendMessage`,
+            { chat_id: config.chatId, text: plain, disable_web_page_preview: true },
+            {},
+            timeout,
+          ),
+          label: 'Telegram',
+          check: (json) => json.ok !== false,
+        }
+      case 'discord':
+        return {
+          response: await postJson(
+            config.webhookUrl!,
+            { content: clip(plain, 1900), username: 'Rewards Console', allowed_mentions: { parse: [] } },
+            {},
+            timeout,
+          ),
+          label: 'Discord',
+        }
+      case 'slack':
+        return {
+          response: await postJson(config.webhookUrl!, { text: clip(`*${title}*\n${text}`, 3500) }, {}, timeout),
+          label: 'Slack',
+        }
+    }
+  }
+
   private async deliver(row: ChannelRow, title: string, text: string, eventName: string): Promise<void> {
     const config = decryptJson<ChannelConfig>(row.config_enc, this.masterKey, {})
-    const timeout = AbortSignal.timeout(8000)
-    let response: Response
+    const timeout = AbortSignal.timeout(row.type === 'email' ? 15_000 : 8_000)
     try {
-      if (row.type === 'webhook') {
-        response = await fetch(config.url!, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ event: eventName, title, text, timestamp: nowIso() }),
-          signal: timeout,
-        })
-      } else if (row.type === 'serverchan') {
-        response = await fetch(`https://sctapi.ftqq.com/${encodeURIComponent(config.sendKey!)}.send`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({ title, desp: text }).toString(),
-          signal: timeout,
-        })
-      } else if (row.type === 'pushplus') {
-        response = await fetch('https://www.pushplus.plus/send', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ token: config.token, title, content: text, template: 'markdown' }),
-          signal: timeout,
-        })
-      } else {
-        response = await fetch(`https://api.telegram.org/bot${config.botToken}/sendMessage`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ chat_id: config.chatId, text: `${title}\n\n${text}`, disable_web_page_preview: true }),
-          signal: timeout,
-        })
+      if (row.type === 'email') {
+        await this.deliverEmail(config, title, text)
+        return
+      }
+      const { response, label, check } = await this.sendHttp(row.type, config, title, text, eventName, timeout)
+      if (!response.ok) {
+        const body = await response.text().catch(() => '')
+        throw new AppError(
+          502,
+          'NOTIFICATION_FAILED',
+          `${label} 发送失败：HTTP ${response.status}${body ? ` · ${body.replace(/\s+/g, ' ').slice(0, 120)}` : ''}`,
+        )
+      }
+      if (check) {
+        const raw = await response.text().catch(() => '')
+        let json: unknown
+        try {
+          json = JSON.parse(raw)
+        } catch {
+          json = null
+        }
+        if (json && typeof json === 'object' && !check(json)) {
+          throw new AppError(
+            502,
+            'NOTIFICATION_FAILED',
+            `${label} 返回失败：${JSON.stringify(json).replace(/\s+/g, ' ').slice(0, 160)}`,
+          )
+        }
       }
     } catch (error) {
+      if (error instanceof AppError) throw error
       const message = error instanceof Error ? error.message : String(error)
       throw new AppError(502, 'NOTIFICATION_FAILED', `通知发送失败：${message.slice(0, 180)}`)
-    }
-    if (!response.ok) {
-      const body = await response.text().catch(() => '')
-      throw new AppError(
-        502,
-        'NOTIFICATION_FAILED',
-        `通知发送失败：HTTP ${response.status}${body ? ` · ${body.replace(/\s+/g, ' ').slice(0, 120)}` : ''}`,
-      )
     }
   }
 
@@ -222,11 +447,10 @@ export class NotificationService {
       return parseJson<NotificationEvent[]>(row.events_json, []).includes(eventName)
     })
     if (rows.length === 0) return
-    const pointsLine = detail.run.summary ?? ''
     const text = [
       `账号：${detail.run.accountName}`,
       `状态：${EVENT_LABELS[eventName]}`,
-      pointsLine ? `摘要：${pointsLine}` : '',
+      detail.run.summary ? `摘要：${detail.run.summary}` : '',
       detail.run.error ? `原因：${detail.run.error}` : '',
       `运行：${detail.run.id}`,
     ]
@@ -243,6 +467,6 @@ export class NotificationService {
 
   /** 仅供测试使用：在不暴露任何密钥的前提下，检查渠道会收到哪些事件。 */
   static configuredFieldsFor(type: NotificationType): string[] {
-    return [...CONFIG_FIELDS[type]]
+    return CONFIG_FIELDS[type].map((field) => field.key)
   }
 }

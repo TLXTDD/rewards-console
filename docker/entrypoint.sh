@@ -1,11 +1,11 @@
 #!/bin/sh
 # Rewards Console 容器入口。
 # 先启动 Xvfb、openbox、x11vnc 与 noVNC（websockify），让有头 Chromium 能在
-# 无显示器的容器里运行，并允许用户通过浏览器手动完成真实模式登录；
+# 无显示器的容器里运行，并允许用户通过浏览器手动完成登录；
 # 随后再启动 API 与 Web 管理台。
 set -eu
 
-# 纯演示或无桌面场景可用 LIVE_DESKTOP_ENABLED=false 直接运行应用，不启动虚拟桌面。
+# 无桌面场景可用 LIVE_DESKTOP_ENABLED=false 直接运行应用，不启动虚拟桌面。
 if [ "${LIVE_DESKTOP_ENABLED:-true}" != "true" ]; then
   exec "$@"
 fi
@@ -80,7 +80,7 @@ if ! kill -0 "$WEBSOCKIFY_PID" 2>/dev/null; then
 fi
 
 log "noVNC 登录桌面已就绪：容器内端口 ${NOVNC_PORT}（宿主默认映射到 127.0.0.1:${NOVNC_PORT}）"
-log "真实模式点「连接账号」后，Chromium 会显示在这个远程桌面里；如账号保存了密码会自动尝试登录，验证码/二次验证仍需手动完成。"
+log "点「连接账号」后，Chromium 会显示在这个远程桌面里；如账号保存了密码会自动尝试登录，验证码/二次验证仍需手动完成。"
 
 # 应用作为子进程运行；它退出时入口脚本随之退出，容器由 Compose 按重启策略处理。
 pnpm --filter @rewards-console/server start &

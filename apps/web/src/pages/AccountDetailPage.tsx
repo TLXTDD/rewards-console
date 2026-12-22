@@ -84,7 +84,6 @@ export function AccountDetailPage() {
   })
 
   const data = detailQuery.data
-  const mode = settingsQuery.data?.mode ?? 'demo'
 
   async function invalidateAccount() {
     await Promise.all([
@@ -225,7 +224,7 @@ export function AccountDetailPage() {
               连接账号
             </Button>
           ) : null}
-          {connected && mode === 'live' ? (
+          {connected ? (
             <Button variant="secondary" icon={<Link2 size={15} aria-hidden="true" />} loading={connecting} onClick={() => void handleConnect()}>
               重新登录
             </Button>
@@ -236,9 +235,9 @@ export function AccountDetailPage() {
         </div>
       </section>
 
-      {mode === 'live' && liveDesktopUrl ? (
+      {liveDesktopUrl ? (
         <Callout tone="info" icon={<Monitor size={18} aria-hidden="true" />}>
-          <strong>真实模式的登录在远程桌面中完成</strong>
+          <strong>登录在远程桌面中完成</strong>
           <p>
             {`点击「连接账号」后，Chromium 会在服务器上的虚拟桌面中打开${account.hasPassword ? '，并尝试用已保存的密码自动登录' : ''}。请打开远程登录桌面（noVNC）查看；如出现验证码、二次验证或自动填写未成功，请在 Chromium 窗口中手动完成。登录成功后本页会自动更新为「已连接」。登录窗口最长保留 10 分钟。`}
           </p>
@@ -311,7 +310,6 @@ export function AccountDetailPage() {
                   accountTimezone={account.timezone}
                   meta={meta}
                   setting={setting}
-                  mode={mode}
                 />
               )
             })}
@@ -393,13 +391,11 @@ function AccountTaskEditor({
   accountTimezone,
   meta,
   setting,
-  mode,
 }: {
   accountId: string
   accountTimezone: string
   meta: TaskCatalogItem
   setting: AccountTaskSetting
-  mode: 'demo' | 'live'
 }) {
   const queryClient = useQueryClient()
   const toast = useToast()
@@ -470,12 +466,12 @@ function AccountTaskEditor({
           <div className="account-task-title">
             <h3>{meta.name}</h3>
             <span className="task-category">{meta.category}</span>
-            {mode === 'live' && meta.liveSupport !== 'full' ? (
-              <span className="task-live-note">{meta.liveSupport === 'partial' ? '真实模式部分支持' : '真实模式未适配'}</span>
+            {meta.liveSupport !== 'full' ? (
+              <span className="task-live-note">{meta.liveSupport === 'partial' ? '部分支持' : '未适配'}</span>
             ) : null}
           </div>
           <p>{meta.short}</p>
-          {mode === 'live' && meta.liveSupport !== 'full' && meta.liveNote ? (
+          {meta.liveSupport !== 'full' && meta.liveNote ? (
             <p className="task-live-warning">{meta.liveNote}</p>
           ) : null}
         </div>
