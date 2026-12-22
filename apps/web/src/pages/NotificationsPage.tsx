@@ -249,7 +249,7 @@ export function NotificationsPage() {
       )}
 
       <p className="page-note">
-        通知由服务端在每轮运行结束后异步发送，最多等待 8 秒且不会改变运行结果。目前支持 {NOTIFICATION_TYPE_OPTIONS.map((option) => option.label).join('、')}。
+        通知由服务端在每轮运行结束后异步发送，最多等待约 8 秒（SMTP 为 15 秒）且不会改变运行结果。目前支持 {NOTIFICATION_TYPE_OPTIONS.map((option) => option.label).join('、')}。
       </p>
 
       <NotificationDialog

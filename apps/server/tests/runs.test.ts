@@ -21,7 +21,7 @@ afterEach(async () => {
 })
 
 describe('运行管理器与测试运行器', () => {
-  it('运行全部已启用的演示任务并更新积分，第二次运行时跳过已完成任务', async () => {
+  it('运行全部已启用的测试任务并更新积分，第二次运行时跳过已完成任务', async () => {
     testApp = await createTestApp()
     const cookie = await setupAdmin(testApp.app)
     const client = clientFor(testApp.app, cookie)

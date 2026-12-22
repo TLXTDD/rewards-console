@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { applyTaskConfig } from '../src/tasks/catalog'
 import { parseAvailablePointsFromText, parseRewardsProgress } from '../src/tasks/live-runtime'
 
-describe('真实模式：从 Rewards 面板读取可用积分', () => {
+describe('浏览器运行器：从 Rewards 面板读取可用积分', () => {
   it('解析新版中文面板的「可用积分」文本', () => {
     expect(parseAvailablePointsFromText('首页\n可用积分\n\n24,985\n\n兑换\n\n可领取\n\n0\n\n领取')).toBe(24985)
     expect(parseAvailablePointsFromText('可用积分：1,234')).toBe(1234)
@@ -21,7 +21,7 @@ describe('真实模式：从 Rewards 面板读取可用积分', () => {
   })
 })
 
-describe('真实模式：新版 Rewards 连续打卡进度', () => {
+describe('浏览器运行器：新版 Rewards 连续打卡进度', () => {
   it('解析必应搜索、每日活动与移动应用签到进度', () => {
     const text = [
       '连续打卡任务',
