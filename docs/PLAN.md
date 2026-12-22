@@ -1,0 +1,100 @@
+# Rewards Console v1 — 实施计划
+
+- 规格依据：`docs/SPEC.md`；用户已确认全栈自研并批准「开始吧」。
+- 目标：交付一个可在本地运行、可操作、可测试的全栈 MVP。
+- 范围边界：`docs/SPEC.md` 第 1 节；v1 不引入多用户、微服务、Redis 或 Postgres。
+- 技术栈：Node 24、pnpm workspace、TypeScript、Fastify、better-sqlite3、croner、React 19 + Vite、Zod。
+- 基线：当前 workspace 没有 `rewards-console` 产物；不修改同目录下不相关项目。
+- 兼容边界：全新项目，无旧接口需要兼容。
+- TDD Route：`off` / `skipped` —— 用户没有要求严格 TDD；仍为高风险核心编写针对性回归测试与验证。
+- 验证：服务端 Vitest 集成测试、`pnpm typecheck`、`pnpm build`、生产服务 + Playwright 桌面/移动 UI 冒烟、最终 diff 审阅。
+- 执行方式：inline（任务间共享同一 schema、类型和 UI 状态，拆给多个代理反而增加协调成本）。
+
+## 步骤
+
+### 1. 文档与项目骨架
+
+- 写入 `docs/SPEC.md`、`docs/PLAN.md`、README 初始说明。
+- 建立 pnpm workspace、根 package.json、tsconfig 基线、gitignore、env 示例。
+- 安装依赖，确认 better-sqlite3 在当前 Node 24 可用。
+
+验证：空骨架 `pnpm install` 成功，Node 能打开 SQLite 数据库。
+
+### 2. 共享契约
+
+- `packages/contracts/src/index.ts`：Zod 输入 schema、公共联合类型、DTO 类型、任务配置字段描述类型。
+- 统一命名：HTTP JSON camelCase；数据库 snake_case，由映射函数转换。
+
+验证：server 与 web typecheck 引用同一套类型。
+
+### 3. 服务端基础
+
+- `config.ts`：仓库根、data 目录、端口、host、cookie secure、demo 延迟等。
+- `db/database.ts` + `migrations.ts`：WAL、外键、建表、迁移版本。
+- `lib/crypto.ts`：AES-256-GCM、scrypt、随机 token、主密钥文件。
+- 认证：首次 setup、登录 cookie、会话表、退出、改密、失败冷却、auth guard。
+- 设置表与设置服务（demo 默认模式、时区、最大并发）。
+
+验证：临时 dataDir 下的 auth 集成测试；数据库不出现明文秘密。
+
+### 4. 任务、运行与积分
+
+- `tasks/catalog.ts`：5 个任务元数据、配置字段校验。
+- `tasks/demo-executor.ts`：确定性模拟步骤与积分，支持 delay 注入。
+- `tasks/live-executor.ts`：Playwright 本机 profile 的登录与任务适配骨架；任何无法确认的点返回明确错误，不伪造成功。
+- `services/runs.ts`：运行入队、账号互斥、顺序执行、幂等 completions、结果状态机、积分更新、日志、SSE 事件、取消、重试、启动恢复、重试/取消。
+- `services/points.ts`：快照与按天聚合。
+- `lib/event-bus.ts`：按 run 订阅，并在写日志/状态变化后发布完整 detail。
+
+验证：运行成功、二次跳过、needs_human、取消、重试的集成测试。
+
+### 5. 计划、总览、通知、演示数据
+
+- `services/scheduler.ts`：croner 重建、nextRunAt、触发解析账号/任务、忙碌跳过。
+- `services/overview.ts`：今日、成功率、注意力名单、最近运行、今日账号完成状态。
+- `services/notifications.ts`：四种渠道、配置加密、从不回传明文、test 与事件派发。
+- `services/demo-seed.ts`：幂等（无账号时才可）生成 3 账号 + 30 天积分 + 历史运行 + 2 计划。
+- 管理 API 路由与错误处理器；公开 health。
+
+验证：调度、overview、通知、种子数据的测试；本地 mock HTTP 验证通知。
+
+### 6. 自研 Web 管理台
+
+- `styles.css` 设计系统：深松绿 + 青柠、纸面背景、响应式、模态框、表格、浮层、toast、骨架。
+- `lib/api.ts`：fetch wrapper、错误解析。
+- `AppShell`：桌面侧栏 + 移动导航、模式横幅、全局运行入口、用户菜单。
+- 登录与 setup。
+- 页面：Overview、Accounts(+ detail)、Tasks、Schedules、Runs、Run detail (SSE)、Points、Notifications、Settings。
+- 自绘 SVG 图表（面积折线、sparkline）、时间/状态/时长格式化。
+- 在真实 API 上跑通全部写操作；错误 toast；空状态；键盘支持。
+
+验证：Vite build + typecheck；Playwright 流程。
+
+### 7. 运行、文档与交付
+
+- README：用途、合规风险、快速开始、demo/live 模式、环境变量、API概要、项目结构、测试命令、备份说明、live 限制。
+- `.env.example`、Dockerfile、compose.yaml、Docker healthcheck。
+- 起生产构建服务，执行 Playwright 脚本走完整用户流程，截图目检桌面与手机。
+- 修正问题，检查 git diff/状态，最终用中文汇报：已可用的内容、真实模式边界、启动方式。
+
+## 风险与停止条件
+
+- better-sqlite3 无 Node 24 预编译时：优先使用 Node 24 内置 `node:sqlite` 实现同 schema，保持接口不变。
+- 真实 Microsoft 登录/站点行为无法在无账号 CI 验证：不得把未验证的 live 结果包装为成功；明确区分 demo 与 live，README 和界面说明实验性。
+- 模拟数据：demo 模式所有数据/积分必须标为模拟；顶部横幅常驻。
+- 安全：任何凭证值都不能出现在 API 响应、日志或测试快照；发现泄露即停止并修复。
+- 不执行真实通知发送测试到用户端点；只发到本地 mock server。
+
+## 执行结果（2026-12-20，Docker 部署于 2026-12-21 补充验证）
+
+- 已完成：契约、服务端（认证/账号/任务/运行/调度/积分/通知/设置/演示数据）、自研 Web 管理台（10 个页面 + 登录/初始化 + 任务抽屉 + 实时 SSE 运行详情）、README、Dockerfile、compose.yaml、Docker healthcheck、生产构建 E2E。
+- 验收：`pnpm typecheck` 通过；`pnpm test` 7 个文件 / 21 项通过；`pnpm build` 成功；`pnpm e2e` 全流程通过（1440px 桌面 + 390px 移动、SSE、重试跳过、账号/任务/计划/通知/设置写操作、密码/退出登录）；桌面与移动截图目检无横向溢出。
+- Docker 部署验收（2026-12-21）：独立 Compose 项目 `docker compose up -d --build` 构建、启动并达到 healthy；浏览器通过映射端口完成 setup、载入演示数据、连接小满、立即运行与 SSE 日志成功；`down` 后用新浏览器登录验证命名卷数据保留；按 `docs/DOCKER.md` 的 stop + 流式 tar 备份、清卷、流式恢复、`up -d` 验证管理员与演示数据恢复；清理测试项目后默认项目 `rewards-console` 已以全新首次启动状态运行在 `127.0.0.1:4310`。`docker compose config`、`.env` 端口覆盖有效；文档见 `docs/DOCKER.md`。
+- 中文化复验（2026-12-21）：源码、测试、E2E 脚本、CSS、Dockerfile、Compose、`.env.example` 的注释，以及运行日志、内部错误信息、测试标题、E2E 输出均改为中文说明；变量名、命令、配置键、品牌名与 `LICENSE` 原文保留。`pnpm typecheck`、`pnpm build`、`pnpm test`（7 个文件 / 21 项，含修复了一个依赖当前时刻的 `nextSchedule` 断言）与 `pnpm e2e`（约 28.6 秒、17 次运行、console error 0、5xx 0）通过；Docker 镜像重新构建并重启，容器日志为中文且为 healthy，数据卷仍为全新首次启动状态。
+- 与计划的命名差异：live 实现位于 `apps/server/src/tasks/live-runtime.ts`；没有独立 `live-executor.ts` 或 `live-login.ts`；运行是进程内异步（无 worker 子进程）。
+- Docker 真实模式增补（2026-12-21 ~ 22）：镜像内置 Playwright Chromium（有头 + Headless Shell）、Xvfb、x11vnc、openbox、noVNC/websockify 与中文字体；`docker/entrypoint.sh` 先启动虚拟桌面再启动应用；`LIVE_DESKTOP_URL` 经 `/api/settings` 暴露，账号页/账号详情/设置页显示远程登录入口；真实模式连接提示改为引导 noVNC；`/api/settings` 新增 `liveDesktopUrl`（2 项测试覆盖）。独立 Compose 项目验证：设置/账号/详情远程链接正确，连接后 Chromium 在 Xvfb 中打开 Rewards 页面，noVNC 自动连接并可点击进入 Microsoft 登录页；容器内 Headless Chromium 持久化 profile 渲染成功；SIGTERM 优雅退出、重启恢复 healthy；镜像优化至 2.88GB（初版 4.13GB）。`pnpm typecheck`、`pnpm build`、`pnpm e2e`（约 26 秒，console error 0、5xx 0）通过。**Microsoft 登录页在本次环境返回「目前无法使你登录，请稍后重试」，未完成真实账号登录。**
+- 登录检测与自动登录修复（2026-12-22）：用户反馈在 noVNC 中已登录但控制台仍显示待登录，且保存密码未用于登录。诊断确认新版 Rewards 面板改为 Next.js 服务端渲染，旧 `/api/getuserinfo` 已重定向登录页，旧 watcher 读不到积分。修复：从面板 DOM 的「可用积分 / Available points」解析积分（`parseAvailablePointsFromText`，3 项测试），`watchLogin` 登录成功后同步积分；保存密码时自动尝试填写/提交 Microsoft 登录表单（`LIVE_AUTO_LOGIN` 可关闭），验证码/二次验证/超时回退手动。验证：已登录 profile 复制到独立 Docker 项目，点「连接账号」约 3 秒变为 `connected`、积分同步为面板值；假账号自动登录走到填写邮箱并等待密码页，超时后保留窗口；`pnpm typecheck`、`pnpm test`（8 个文件 / 26 项）、`pnpm build`、`pnpm e2e`（约 26 秒）通过；镜像重建并重启默认容器，数据卷保留（2 个账号、真实模式；第一个账号 profile 重启后仍保持登录态，第二个需重新登录）。真实账号的完整自动登录仍受 Microsoft 验证/风控影响，未做真实密码自动提交验证。
+- 新版 Rewards 任务适配（2026-12-22）：用户指出当前 Rewards 通过「每日活动」与「活动」赚积分、搜索只需 1 次，旧「每日签到」「活动与奖励」与 30 次搜索已不匹配。任务目录与真实模式更新：`rewards.daily`→每日活动（点击 +10 卡片，兼容搜索与测验链接）；`rewards.search`→必应搜索打卡（默认 1 次，经面板「立即搜索」入口，搜索 1/1 时跳过，旧 30/20 默认配置自动迁移为 1）；`rewards.activities`→活动与连续打卡（读取搜索/每日活动/移动应用进度，补做网页可完成项，移动应用签到与 Edge 激活列为手动）。演示执行器与种子同步为默认 +63（30+3+30）。真实账号验证：账号 A 每日活动 1/3→3/3（+20），账号 B 0/3→3/3（+30，含测验卡片）；账号 B 搜索 0/1→1/1（经「立即搜索」；进度更新有延迟，首次可能返回 `partial`）；两个账号均确认搜索 1/1、每日活动 3/3、活动进度读取成功；独立 Docker 项目连接并运行 4 项全部 `success`，积分同步为 25015 / 182。`pnpm typecheck`、`pnpm test`（8 个文件 / 28 项）、`pnpm build`、`pnpm e2e`（约 29 秒，console error 0、5xx 0）通过；文档截图已更新；镜像重建并重启默认容器。
+- 日常任务适配与移动应用签到说明（2026-12-22 稍晚）：新增 `rewards.dailyTasks`「日常任务」（第五个任务，默认启用；启动时为已有账号补齐缺失任务行）。真实模式读取「日常任务 n/40」，点击未完成的搜索、测验、拼图卡片：搜索卡片打开即完成；必应首页小测验自动依次选选项、点「下一个」/「查看结果」；拼图卡片打开等待加载即可计入。真实账号验证：账号 A 15/40→40/40（嘻哈的根源 +15、小测验 +5、拼图 +5），账号 B 0/0 正确跳过。移动应用签到确认是 Bing 手机 App 专属：面板「立即签入」链接为 `bingapp.microsoft.com` 的 App 下载页，网页没有签到入口，桌面 Chromium 无法自动完成；结果与 UI 已明确提示需在 Bing 手机 App 内签到。演示执行器与种子更新为 5 任务、默认 +103；`pnpm typecheck`、`pnpm test`（8 个文件 / 29 项）、`pnpm build`、`pnpm e2e`（约 30.8 秒，console error 0、5xx 0）通过；截图已更新。
+- 未验证：真实 Microsoft 账号登录与积分到账（live 模式仅实验性，只适配会话体检与桌面搜索，其他任务明确失败；Docker 中可打开登录页但本次未登录成功）；非 `linux/arm64` 架构的 Docker 构建；Nginx/Caddy HTTPS 反向代理与 noVNC 反向代理的端到端实测。
+- 交付校正：模式切换任一方向都会重置账号会话；v1 不保存失败截图；详情见 `docs/SPEC.md` §10 与 README。

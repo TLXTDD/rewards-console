@@ -1,0 +1,44 @@
+name: rewards-console
+
+services:
+  rewards-console:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: rewards-console:${REWARDS_IMAGE_TAG:-0.1.0}
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    # Chromium 登录页和多标签需要比默认 64MB 更大的共享内存。
+    shm_size: 512mb
+    ports:
+      # 默认只暴露宿主回环地址。远程访问请在前面放 HTTPS 反向代理；
+      # 如确实需要直接暴露，请显式设置 REWARDS_HOST_IP（见 docs/DOCKER.md）。
+      - "${REWARDS_HOST_IP:-127.0.0.1}:${REWARDS_HOST_PORT:-4310}:4310"
+      # noVNC 远程登录桌面。默认只绑定宿主回环；远程主机请通过 SSH 隧道访问，
+      # 或由你自行用访问控制保护后再改 REWARDS_NOVNC_HOST_IP（见 docs/DOCKER.md）。
+      - "${REWARDS_NOVNC_HOST_IP:-127.0.0.1}:${REWARDS_NOVNC_PORT:-6080}:6080"
+    environment:
+      HOST: 0.0.0.0
+      PORT: 4310
+      DATA_DIR: /data
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      DEMO_DELAY_MS: ${DEMO_DELAY_MS:-220}
+      # 容器内的虚拟显示（Xvfb）与 noVNC 地址；真实模式登录窗口会显示在远程桌面里。
+      DISPLAY: ":99"
+      LIVE_HEADLESS: ${LIVE_HEADLESS:-true}
+      LIVE_AUTO_LOGIN: ${LIVE_AUTO_LOGIN:-true}
+      LIVE_DESKTOP_ENABLED: ${LIVE_DESKTOP_ENABLED:-true}
+      LIVE_DESKTOP_SCREEN: "${LIVE_DESKTOP_SCREEN:-1680x1050x24}"
+      LIVE_DESKTOP_URL: "${LIVE_DESKTOP_URL:-http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale}"
+      LIVE_CHROMIUM_ARGS: "${LIVE_CHROMIUM_ARGS:---no-sandbox --disable-dev-shm-usage --disable-gpu}"
+    volumes:
+      - rewards-data:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  rewards-data:
