@@ -108,3 +108,9 @@
 - **通知渠道**：`NOTIFICATION_TYPES` 扩展为 14 种（Server酱、PushPlus、企业微信、钉钉、飞书、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、Email SMTP、Webhook）；`NotificationService` 增加字段级可选配置校验、各协议请求构造、钉钉加签、飞书签名、SMTP（nodemailer）、响应业务码检查；前端 `NOTIFICATION_TYPE_OPTIONS`/`NOTIFICATION_FIELDS`/`NotificationDialog`/`NotificationsPage` 支持全部渠道与可选字段。
 - **验证**：`pnpm typecheck` 通过；`pnpm test` 8 文件 / **31 项**通过（通知渠道校验/请求格式/SMTP、live-only 设置、运行/调度/通知/解析）；`pnpm build` 通过；`pnpm e2e` 通过（live-only，约 20 秒，账号=2、运行=4、console error 0、5xx 0）。真实账号历史验证见 `docs/DOCKER.md` §9；外部通知渠道真实投递未验证。
 - **文档与截图**：README、docs/SPEC.md、docs/DOCKER.md 更新为 live-only 并补充 14 种通知渠道；docs/screenshots 重新生成（E2E 测试运行器，不含真实账号数据）。Docker 镜像重建并重启默认容器（保留 `rewards-console_rewards-data` 卷）；验证记录见 `docs/DOCKER.md` §9。
+
+## 2026-12-23 连接时自动打开远程登录桌面
+
+- **问题**：点击「连接账号」后只能看到提示「请到远程桌面 … 中完成登录」，需要手动复制/点击地址；连接接口返回后再 `window.open` 又容易被浏览器当作弹窗拦截。
+- **实现**：新增 `apps/web/src/lib/remote-desktop.ts`。账号页「连接」与账号详情「连接账号 / 重新登录」在点击事件内同步 `window.open('', 'rewards-console-remote-desktop')` 预留标签页（先显示加载占位）；接口成功后导航到 `LIVE_DESKTOP_URL`；同名远程桌面标签页已存在时只聚焦、不刷新；接口失败关闭 `about:blank` 占位页；若弹窗仍被拦截，用 info Toast 提示点击页面上的「打开远程登录桌面」链接。连接接口提示文案改为不依赖复制 URL。
+- **文档/测试**：README、`docs/SPEC.md`、`docs/DOCKER.md` 更新操作说明与故障排查；`scripts/e2e.mjs` 增加本地假 noVNC 页面并通过 `LIVE_DESKTOP_URL` 注入，断言连接自动打开标签页、重新登录复用同一标签页。`pnpm typecheck`、`pnpm test`（8 文件 / 31 项）、`pnpm build`、`pnpm e2e`（约 22 秒）通过；截图重新生成。Docker 镜像重建并重启，保留真实数据卷。

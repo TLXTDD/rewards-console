@@ -138,6 +138,17 @@ async function runE2E() {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'rewards-console-e2e-'))
   const serverState = { logs: [], exited: false, code: null }
   const tsxCli = requireFromServer.resolve('tsx/cli')
+  const desktopServer = http.createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+    response.end(
+      '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>noVNC 测试页</title></head><body><h1>远程登录桌面（E2E 测试页）</h1></body></html>',
+    )
+  })
+  await new Promise((resolve, reject) => {
+    desktopServer.once('error', reject)
+    desktopServer.listen(0, '127.0.0.1', resolve)
+  })
+  const desktopUrl = `http://127.0.0.1:${desktopServer.address().port}/vnc.html?autoconnect=true&resize=scale`
   const server = spawn(process.execPath, [tsxCli, 'scripts/e2e-server.mts'], {
     cwd: ROOT,
     env: {
@@ -147,6 +158,7 @@ async function runE2E() {
       DATA_DIR: dataDir,
       COOKIE_SECURE: 'false',
       E2E_FAKE_DELAY_MS: '20',
+      LIVE_DESKTOP_URL: desktopUrl,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -306,17 +318,31 @@ async function runE2E() {
       await page.locator('.account-title-row h1').waitFor()
       check((await page.locator('.account-title-row h1').innerText()) === ACCOUNT_NAME, '进入账号详情')
 
-      const [connectResponse] = await Promise.all([
+      const desktopPagePromise = context.waitForEvent('page')
+      const [connectResponse, desktopPage] = await Promise.all([
         page.waitForResponse(
           (response) => response.url() === `${base}/api/accounts/${xiaoman.id}/connect` && response.request().method() === 'POST',
         ),
+        desktopPagePromise,
         page.getByRole('button', { name: '连接账号', exact: true }).click(),
       ])
       check(connectResponse.status() === 200, 'POST /accounts/:id/connect 返回 200')
+      await desktopPage.waitForURL(desktopUrl, { timeout: 10_000 })
+      check((await desktopPage.locator('h1').innerText()).includes('远程登录桌面'), '连接账号会自动打开远程桌面标签页')
       await page.locator('.account-title-row .pill').filter({ hasText: '已连接' }).waitFor()
       await page.locator('.account-hero-actions').getByRole('button', { name: '立即运行', exact: true }).waitFor()
       await page.waitForTimeout(200)
       await shot('04-account-detail-connected.png')
+
+      const [reloginResponse] = await Promise.all([
+        page.waitForResponse(
+          (response) => response.url() === `${base}/api/accounts/${xiaoman.id}/connect` && response.request().method() === 'POST',
+        ),
+        page.getByRole('button', { name: '重新登录', exact: true }).click(),
+      ])
+      check(reloginResponse.status() === 200, '重新登录接口返回 200')
+      await page.waitForTimeout(300)
+      check(context.pages().length === 2, '重新登录复用已打开的远程桌面标签页，不重复弹窗')
 
       await page.locator('.account-hero-actions').getByRole('button', { name: '立即运行', exact: true }).click()
       const runDialog = page.locator('dialog.modal[open]')
@@ -625,6 +651,8 @@ async function runE2E() {
       await page.screenshot({ path: path.join(SHOT_DIR, 'failure.png'), fullPage: true }).catch(() => {})
     }
   } finally {
+    desktopServer.closeAllConnections?.()
+    await new Promise((resolve) => desktopServer.close(() => resolve()))
     if (hookServer) {
       hookServer.closeAllConnections?.()
       await new Promise((resolve) => hookServer.close(() => resolve()))

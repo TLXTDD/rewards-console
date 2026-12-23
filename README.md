@@ -31,7 +31,7 @@
 - **计划**：cron 预设或自定义表达式、独立时区、账号多选、任务多选；支持启停、立即触发、编辑与删除。
 - **概览与积分**：今日完成进度、7 天成功率、待处理账号、下次计划、最近运行；积分走势与每次运行后的快照。
 - **通知（14 种渠道）**：Server酱、PushPlus、企业微信机器人、钉钉机器人、飞书机器人、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、邮件（SMTP）与 Webhook。支持事件订阅、启停、发送测试；配置加密保存，接口与页面不回显密钥。
-- **登录辅助**：保存密码的账号在连接时自动尝试填写/提交 Microsoft 登录表单（可用 `LIVE_AUTO_LOGIN=false` 关闭）；验证码、二次验证或自动填写失败时回退手动。
+- **登录辅助**：保存密码的账号在连接时自动尝试填写/提交 Microsoft 登录表单（可用 `LIVE_AUTO_LOGIN=false` 关闭）；验证码、二次验证或自动填写失败时回退手动。配置了 `LIVE_DESKTOP_URL` 时，点「连接 / 重新登录」会自动打开 noVNC 远程登录桌面，已打开则复用同一标签页；浏览器拦截弹窗时提示改用页面上的链接。
 - **生产形态**：单个 Node 服务同时提供 API、SSE 与构建后的前端；Docker 镜像内置 Playwright Chromium、Xvfb 与 noVNC，可在 Docker 中通过远程桌面登录。
 
 ## 快速开始
@@ -47,7 +47,7 @@ docker compose up -d --build
 
 等 `docker compose ps` 显示 `healthy` 后打开 **http://127.0.0.1:4310**。数据保存在命名卷 `rewards-console_rewards-data` 中，重建容器不会丢失；`docker compose down` 停止并移除容器（保留数据），**`docker compose down -v` 会删除全部数据**。
 
-默认只监听宿主 `127.0.0.1:4310`；远程部署请走 HTTPS 反向代理并设置 `COOKIE_SECURE=true`。镜像内置 noVNC 远程登录桌面：点「连接账号」后打开 **http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale**（或账号页/设置页里的「打开远程登录桌面」）查看 Chromium 登录窗口。完整部署、备份、升级、反向代理与排障见 **[Docker 部署指南](docs/DOCKER.md)**。
+默认只监听宿主 `127.0.0.1:4310`；远程部署请走 HTTPS 反向代理并设置 `COOKIE_SECURE=true`。镜像内置 noVNC 远程登录桌面：点「连接」后会自动打开 **http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale** 查看 Chromium 登录窗口（已打开则复用标签页；若弹窗被浏览器拦截，可用账号页/账号详情/设置页里的「打开远程登录桌面」链接）。完整部署、备份、升级、反向代理与排障见 **[Docker 部署指南](docs/DOCKER.md)**。
 
 ### 本地 Node 运行
 
@@ -75,7 +75,7 @@ pnpm dev
 
 1. 首次访问会转到 `/setup`，创建管理员（用户名 + 至少 8 位密码）；之后访问 `/login` 登录。
 2. 在概览页点「添加第一个账号」，填写 Rewards 账号名称与 Microsoft 邮箱（可选保存登录密码与 TOTP 密钥）。
-3. 进入账号详情，点「连接账号」：Chromium 会打开登录窗口（本机桌面或 noVNC 远程桌面）。保存了密码的账号会自动尝试填写/提交；验证码、二次验证或自动填写失败时请手动完成。
+3. 进入账号详情，点「连接账号」：Chromium 会打开登录窗口；如果配置了远程登录桌面（Docker 部署默认如此），浏览器会**自动打开 noVNC 远程桌面标签页**（已打开则复用；被拦截时点页面上的「打开远程登录桌面」）。保存了密码的账号会自动尝试填写/提交；验证码、二次验证或自动填写失败时请手动完成。
 4. 登录成功后服务端从 Rewards 面板读取「可用积分」，把账号改为「已连接」，关闭登录窗口。
 5. 点「立即运行」，或到「计划」创建自动调度；在「通知」中配置 Server酱、企业微信、钉钉等渠道，运行结束时会按事件发送通知。
 
@@ -145,7 +145,7 @@ pnpm dev
 | `DATA_DIR` | `./data` | 数据目录；相对路径按仓库根目录解析 |
 | `LIVE_HEADLESS` | `true` | 任务运行时的 Chromium 是否无头；手动登录窗口始终有头 |
 | `LIVE_AUTO_LOGIN` | `true` | 保存密码的账号连接时是否自动尝试填写并提交 Microsoft 登录表单；验证码/二次验证仍需手动。设为 `false` 可关闭 |
-| `LIVE_DESKTOP_URL` | 空 | noVNC 远程桌面地址；设置后界面显示「打开远程登录桌面」；本机运行留空，Docker Compose 自动设置 |
+| `LIVE_DESKTOP_URL` | 空 | noVNC 远程桌面地址；设置后点「连接 / 重新登录」会自动打开它（已打开则复用），界面也显示「打开远程登录桌面」链接；本机运行留空，Docker Compose 自动设置 |
 
 Docker 另有 `REWARDS_HOST_IP`、`REWARDS_HOST_PORT`、`REWARDS_IMAGE_TAG`、`REWARDS_NOVNC_HOST_IP`、`REWARDS_NOVNC_PORT`、`LIVE_CHROMIUM_ARGS`、`LIVE_DESKTOP_SCREEN`、`LIVE_DESKTOP_ENABLED`，详见 [`.env.example`](.env.example) 与 [Docker 指南](docs/DOCKER.md)。
 
@@ -182,7 +182,7 @@ pnpm e2e            # 生产构建上的 Playwright 端到端；需要先 pnpm b
 `pnpm e2e` 自包含：在空闲回环端口启动 `scripts/e2e-server.mts`（使用测试运行器，代替真实 Chromium），使用全新临时 `DATA_DIR`，结束后清理。流程覆盖：
 
 - 首次 setup → live-only 空状态（确认无演示模式/演示数据入口、`/api/demo/seed` 为 404）
-- 通过界面添加账号 → 连接 → 立即运行 → SSE → 5 个步骤成功（+103）→ 重试全部跳过
+- 通过界面添加账号 → 连接时自动打开远程桌面标签页（重新登录复用同一标签页）→ 立即运行 → SSE → 5 个步骤成功（+103）→ 重试全部跳过
 - 第二账号与多账号概览、主要页面、任务抽屉、移动端 390px 无横向溢出
 - 通知渠道下拉 14 种、Server酱字段切换、Webhook 创建/发送测试、Server酱渠道配置
 - 计划创建 → 立即触发 → 收到 `run.succeeded` → 删除
@@ -194,10 +194,10 @@ pnpm e2e            # 生产构建上的 Playwright 端到端；需要先 pnpm b
 **当前验证状态（2026-12-22）：**
 
 - `pnpm typecheck` 通过；`pnpm test`：8 个测试文件、**31 项通过**（含 14 种通知渠道校验/请求格式、SMTP、live-only 设置、运行/调度/通知与 Rewards 进度解析）。
-- `pnpm build` 通过；`pnpm e2e` 通过（约 20 秒，账号=2、运行=4，console error 0、5xx 0）。
-- Docker 镜像已按 live-only 版本重建并重启默认容器，`healthy`；命名卷保留 2 个真实账号（均 `connected`）与 6 条历史运行，旧 `mode` 设置键已清理；控制台与 noVNC 均返回 200；`/api/demo/seed` 已删除。
+- `pnpm build` 通过；`pnpm e2e` 通过（约 22 秒，账号=2、运行=4，自动打开并复用远程桌面标签页，console error 0、5xx 0）。
+- Docker 镜像已按当前版本（live-only + 自动打开远程桌面）重建并重启默认容器，`healthy`；命名卷保留 2 个真实账号（均 `connected`，积分 25076 / 182）与 6 条历史运行；控制台与 noVNC 均返回 200；前端 bundle 已确认包含自动打开/拦截提示逻辑，`/api/demo/seed` 已删除。
 - 真实账号验证（2026-12-22）：两个账号通过 noVNC 自动填写登录成功；每日活动 3/3、必应搜索 1/1、活动进度读取与日常任务 15/40→40/40（搜索、测验、拼图）均在真实面板上确认；移动应用签到/Edge 激活无法通过网页完成。
-- **未验证**：Server酱、PushPlus、企业微信、钉钉、飞书、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、SMTP 等外部渠道的真实投递（自动化测试只验证了请求构造与本地 Webhook）；真实 Microsoft 账号在 Docker 中的完整端到端运行（Docker 已验证 noVNC 启动、登录页面与 profile 持久化）；HTTPS 反向代理；`linux/amd64` 等其它架构构建。
+- **未验证**：Server酱、PushPlus、企业微信、钉钉、飞书、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、SMTP 等外部渠道的真实投递（自动化测试只验证了请求构造与本地 Webhook）；真实 Microsoft 账号在 Docker 中的完整端到端运行（Docker 已验证 noVNC 启动、登录页面与 profile 持久化）；自动打开远程桌面在 Edge/Chromium 测试中通过，Safari/Firefox 的弹窗策略未实测；HTTPS 反向代理；`linux/amd64` 等其它架构构建。
 
 ## HTTP API 速览
 
@@ -252,6 +252,7 @@ rewards-console/
 
 - **实验性站点适配**：Rewards 页面/接口随时可能改版；选择器变化、地区差异、账号资格差异会导致失败或部分完成，任务会如实报告，不会伪装成功。
 - 移动应用签到（Bing 手机 App 专属）、Edge 激活需要手动；TOTP 不会自动生成验证码；不保存失败截图。
+- 浏览器可能拦截自动打开的远程桌面弹窗；此时 Toast 会提示，请使用账号页/详情/设置页中的「打开远程登录桌面」链接（同一浏览器标签页可复用）。
 - 搜索结果/积分到账存在延迟；搜索任务未确认时会返回 `partial`，稍后重跑可确认，不会重复刷搜索。
 - 登录窗口最长保留 10 分钟；服务重启会关闭未完成的登录窗口，但 profile 中的登录态会保留。
 - 无多用户、无内置 TLS、无独立 worker；任务执行在 Node 进程内异步进行，重启会中断正在进行的运行并恢复排队中的运行。

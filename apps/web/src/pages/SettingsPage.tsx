@@ -146,8 +146,8 @@ export function SettingsPage() {
           <Callout tone="info" icon={<Monitor size={18} aria-hidden="true" />}>
             <strong>通过远程登录桌面操作 Chromium</strong>
             <p>
-              当前服务运行在 Docker 或远程环境中。到账号详情点「连接账号」后，打开远程登录桌面（noVNC）；保存了密码的账号会自动尝试登录，验证码、二次验证或自动填写未成功时请在
-              Chromium 窗口中手动完成。登录窗口最长保留 10 分钟；登录成功后账号会自动变为已连接。
+              当前服务运行在 Docker 或远程环境中。到账号页或账号详情点「连接」后，会自动打开远程登录桌面（noVNC）；保存了密码的账号会自动尝试登录，验证码、二次验证或自动填写未成功时请在
+              Chromium 窗口中手动完成。登录窗口最长保留 10 分钟；登录成功后账号会自动变为已连接。如果浏览器拦截了弹窗，点下方链接补开即可。
             </p>
             <p>
               <a className="text-link" href={settings.liveDesktopUrl} target="_blank" rel="noreferrer">

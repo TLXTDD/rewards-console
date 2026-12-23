@@ -117,8 +117,8 @@ COOKIE_SECURE=false
    容器启动日志应出现 `[虚拟桌面] noVNC 登录桌面已就绪…`（`docker compose logs rewards-console`）。
 
 2. 打开 **http://127.0.0.1:4310**，创建管理员。
-3. 在「账号」页添加账号，点某个账号的「连接」（或进入账号详情点「连接账号」）。页面会提示已打开登录窗口，并显示 **打开远程登录桌面** 链接；此时 Chromium 已在容器内的虚拟桌面中启动。
-4. 打开远程登录桌面（本机 Docker 直接访问）：**http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale**。也可以直接点账号页/设置页上的「打开远程登录桌面」链接。远程服务器请先建立 SSH 隧道，见[下一节](#远程主机如何打开-novnc)。
+3. 在「账号」页添加账号，点某个账号的「连接」（或进入账号详情点「连接账号 / 重新登录」）。Chromium 会在容器内的虚拟桌面中启动，同时浏览器会**自动打开远程登录桌面标签页**：本机 Docker 直接访问 **http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale**。再次点「连接 / 重新登录」会复用这个已打开的标签页并聚焦，不重复弹窗。
+4. 如果浏览器拦截了自动打开的弹窗，页面会提示「浏览器拦截了远程桌面弹窗」，并保留 **打开远程登录桌面** 链接（账号页、账号详情、设置页均有）；允许本站弹窗后再点连接，或直接点该链接。远程服务器请先建立 SSH 隧道，见[下一节](#远程主机如何打开-novnc)。
 
 5. 在远程桌面里看到 Chromium 后完成登录：**保存了密码的账号会自动尝试填写邮箱和密码并提交**；如果出现验证码、二次验证、保持登录提示，或自动填写失败，请在 Chromium 窗口中手动完成。TOTP 密钥暂不自动生成验证码。登录成功后，服务端轮询会从 Rewards 面板读取「可用积分」并把账号自动改为「已连接」、关闭登录窗口；回到控制台账号页/详情页等待状态更新即可。
 6. 回到账号详情点「立即运行」或使用计划。当前已适配「会话体检」「每日活动」「必应搜索打卡」（默认 1 次，已完成 1/1 时跳过）、「活动与连续打卡」（补做必应搜索、每日活动；移动应用签到和 Edge 激活需手动）与「日常任务」（搜索、测验、拼图卡片；`0/0` 时跳过）。移动应用签到是 Bing 手机 App 专属，网页「立即签入」只跳转 App 下载页，无法由桌面 Chromium 完成。详细边界与风险见 [README「任务目录」](../README.md#任务目录)。
@@ -129,7 +129,7 @@ COOKIE_SECURE=false
 
 **登录窗口的时限与常见情况：**
 
-- 打开登录窗口后，服务端最多等待约 **10 分钟**；超时未完成登录会关闭 Chromium，需要重新点「连接账号」。只要窗口已打开，重复点「连接」只会在页面/提示中显示远程桌面地址。
+- 打开登录窗口后，服务端最多等待约 **10 分钟**；超时未完成登录会关闭 Chromium，需要重新点「连接账号」。只要窗口已打开，重复点「连接 / 重新登录」会复用已打开的远程桌面标签页并聚焦，不会重复弹窗；如果浏览器拦截了远程桌面弹窗，允许本站弹出窗口或点页面上的「打开远程登录桌面」链接。
 - 登录成功后服务端会自动关闭浏览器（远程桌面会短暂只剩桌面，之后 noVNC 仍可继续打开，用于下一个账号）。每个账号使用独立的 Chromium profile，保存在数据卷 `/data/profiles/<accountId>/`。
 - 如果 noVNC 页面空白或连不上：先确认 6080 端口映射/SSH 隧道；再在容器内查看 `/tmp/websockify.log`、`/tmp/x11vnc.log`、`/tmp/xvfb.log`（见[故障排查](#7-故障排查)）。
 - 如果 Chromium 页面打不开 Microsoft 登录页：确保容器能出网访问 Microsoft/Bing；公司网络、区域限制或额外验证可能需要你在自己的网络环境中处理。本程序不会绕过验证码、指纹或风控。
@@ -337,6 +337,7 @@ Caddy 会自动申请证书并保留 Host；如在 Caddy 前还有别的代理�
 | 点「连接」报 `Missing X server`、`DISPLAY` 或 noVNC 打不开 | 检查 `docker compose logs --tail=100 rewards-console` 是否有 `[虚拟桌面]` 日志与报错。确认 `LIVE_DESKTOP_ENABLED` 没被设为 `false`、没有设置错误的 `DISPLAY`/`LIVE_CHROMIUM_ARGS`。在容器内查看日志：`docker compose exec rewards-console sh -c 'cat /tmp/xvfb.log /tmp/x11vnc.log /tmp/websockify.log'`（容器重启后这些日志会重置） |
 | 能打开 noVNC 但画面空白/一直转圈 | 先看 noVNC 是否已自动连接（若显示连接栏，点连接图标）；若连接失败，确认 `curl -I http://127.0.0.1:6080/vnc.html` 返回 200、查看 `/tmp/websockify.log` 与 `/tmp/x11vnc.log`。远程主机请确认 SSH 隧道保持运行。Chromium 未启动前看到空桌面是正常的；点「连接账号」后才会出现浏览器 |
 | 点了「连接账号」后 noVNC 里没有 Chromium 窗口 | 查看容器日志里的 Chromium 启动错误。确认 `LIVE_CHROMIUM_ARGS` 保留 `--no-sandbox`、容器 `shm_size` 为 512MB。仍在运行的旧登录 watcher 可能占用同一账号；等约 10 分钟超时或重启容器后再试 |
+| 点「连接」后没有自动打开远程桌面标签页 | 浏览器拦截了弹窗（地址栏通常会出现已拦截图标）；允许本站弹出窗口后再点连接，或直接点页面上的「打开远程登录桌面」链接。已打开的远程桌面标签页会被复用，不需要重复打开 |
 | 在远程桌面登录成功，但控制台一直是「待登录」 | 先确认运行的是最新镜像（`docker compose up -d --build`）。旧版通过已失效的 `/api/getuserinfo` 读积分，会一直显示待登录；新版从面板的「可用积分」DOM 读取。登录必须真正回到 `rewards.bing.com` 面板（不是停在登录/验证/条款页）；确认容器能出网访问 Microsoft；等待约 2–5 秒轮询；查看服务端日志 `[浏览器] 账号 … 登录成功`（`docker compose logs --tail=100 rewards-console`）。仍未连接可重新点「连接账号」 |
 | 账号已经填了密码，为什么还要我输入？ | 若使用的是最新镜像，点「连接账号」后会自动尝试填写并提交；仍提示手动通常是因为出现验证码/二次验证/风控、账号邮箱或密码有误，或 Microsoft 登录页改版导致自动填写未完成（日志里会有 `[浏览器] 自动登录 …` 提示）。也可以设 `LIVE_AUTO_LOGIN=false` 关闭自动尝试，完全手动登录。保存的密码只用于这个自动填写流程，不会在界面或 API 中回显 |
 | noVNC 显示登录已过期/需要验证 | 重新在远程桌面中手动登录；`needs_human` 是预期状态，需要你本人处理。程序不会绕过验证；若始终受限，按 README 说明停止使用 |
@@ -381,6 +382,7 @@ docker run --rm --user node -v rewards-console_rewards-data:/data:ro rewards-con
 - **日常任务适配与移动应用签到说明（2026-12-22 稍晚）**：新增第五个任务 `rewards.dailyTasks`「日常任务」，默认启用；应用启动时自动为已有账号补齐缺失的任务行。真实模式读取「日常任务 n/40」并点击未完成的搜索、测验、拼图卡片：搜索卡片打开即完成；必应首页小测验自动依次选择选项、点「下一个」/「查看结果」；拼图卡片打开拼图页等待加载即可计入（实测无需拖拽）。验证：账号 A 日常任务 15/40→40/40（搜索 +15、测验 +5、拼图 +5），账号 B 当日 0/0 正确跳过。移动应用签到确认是 Bing 手机 App 专属：面板「立即签入」的链接是 `https://bingapp.microsoft.com/bing?adjust=…` 的 App 下载页，没有网页签到入口，因此桌面 Chromium 无法自动完成，结果中已明确提示。`pnpm test` 8 个文件 / 29 项、`pnpm build`、`pnpm e2e`（约 30.8 秒）通过；截图已更新。
 - **演示模式移除与通知渠道扩展（2026-12-22，live-only）**：彻底移除演示执行器、演示种子、`mode` 设置、`/api/demo/seed`、前端模式切换/横幅与相关测试；服务端运行器始终为 Playwright Chromium（测试通过注入 `FakeLiveRuntime` 覆盖 RunManager/调度/通知）。通知由 4 种扩展为 14 种：Server酱、PushPlus、企业微信机器人、钉钉机器人（可选加签）、飞书机器人（可选签名）、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、邮件（SMTP，nodemailer）与 Webhook；可选字段、URL/邮箱/端口校验与各渠道请求格式均有测试。`pnpm typecheck`、`pnpm test`（8 文件 / 31 项）、`pnpm build`、`pnpm e2e`（live-only，约 20 秒，console error 0、5xx 0）通过；README、SPEC、DOCKER 与截图更新。
 - **Docker live-only 重启验证（2026-12-22 最终）**：重建镜像并重启默认容器 `rewards-console-rewards-console-1`，状态 `healthy`，控制台与 noVNC 均返回 200。命名卷 `rewards-console_rewards-data` 保留：2 个真实账号仍为 `connected`（积分 25076 / 182），6 条历史运行保留；旧版遗留的 `app_settings.mode=live` 键在启动时清理；`/api/demo/seed` 未登录返回 401（认证后 404），前端 bundle 不再包含「演示模式」「载入演示数据」；服务端日志为「浏览器自动执行已启用：Playwright Chromium（实验性功能）」。
+- **连接时自动打开远程桌面（2026-12-23）**：账号页「连接」与账号详情「连接账号 / 重新登录」在点击事件内同步预留 `rewards-console-remote-desktop` 标签页，连接成功后跳转 `LIVE_DESKTOP_URL`；同名远程桌面已打开时只聚焦不刷新；接口失败关闭 `about:blank` 占位页；弹窗被拦截时用 info Toast 提示使用页面上的「打开远程登录桌面」链接。`pnpm typecheck`、`pnpm test`（8 文件 / 31 项）、`pnpm build`、`pnpm e2e`（约 22 秒，新增假 noVNC 页面并断言自动打开、重新登录复用同一标签页）通过；截图更新。Docker 镜像重建并重启后 `healthy`，保留 `rewards-console_rewards-data` 卷（2 个真实账号仍 `connected`，6 条历史运行），控制台与 noVNC 均返回 200。
 - **无头 Chromium 与生命周期**：在容器内以 `node` 用户用持久化 profile 启动 Headless Chromium 161.0.8219.4 并渲染测试页成功（`HEADLESS_OK`）；`docker compose stop` 收到 SIGTERM 后约 1 秒内优雅退出，`docker compose start` 后重新 `healthy`。登录 watcher 打开窗口约 10 分钟后超时关闭，重启容器会结束未完成的登录窗口。
 - **最终状态**：独立测试项目/卷已清理；默认项目 `rewards-console` 已用最新镜像在 **127.0.0.1:4310**（控制台）与 **127.0.0.1:6080**（noVNC）运行且 `healthy`，`noVNC` 返回 200。现有命名卷 `rewards-console_rewards-data` 保留，当前 `setupRequired:false`、浏览器自动执行，含 2 个账号与 profile；两个账号均已连接，登录与自动填写已验证；每日活动均为 3/3、必应搜索均为 1/1；账号 A 日常任务 40/40，账号 B 日常任务 0/0；积分随下一轮运行同步到面板最新值。
 - **未验证 / 需手动**：移动应用签到（Bing 手机 App 专属，网页无签到入口）、Edge 激活（需在 Edge 中激活）；Server酱、PushPlus、企业微信、钉钉、飞书、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、SMTP 等外部通知渠道的真实投递（自动化测试覆盖请求构造、字段校验、SMTP 调用与本地 Webhook）；HTTPS 与 noVNC 反向代理；非 `linux/arm64` 架构构建、跨架构构建。live-only 自动化与通知测试见 README「测试与验证」。

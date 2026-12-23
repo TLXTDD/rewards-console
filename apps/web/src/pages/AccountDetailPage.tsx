@@ -45,6 +45,11 @@ import {
 import { api, getErrorMessage } from '../lib/api'
 import { cn } from '../lib/cn'
 import { formatDateTime, formatNumber, formatRelative } from '../lib/format'
+import {
+  discardReservedRemoteDesktopWindow,
+  reserveRemoteDesktopWindow,
+  revealRemoteDesktopWindow,
+} from '../lib/remote-desktop'
 
 interface AccountDetailData {
   account: AccountDto
@@ -96,12 +101,25 @@ export function AccountDetailPage() {
 
   async function handleConnect() {
     if (!data || connecting) return
+    // 必须在点击事件里同步预留标签页，否则连接接口返回后再开窗会被浏览器拦截。
+    const desktopWindow = reserveRemoteDesktopWindow(liveDesktopUrl)
     setConnecting(true)
     try {
       const response = await api.post<{ account: AccountDto; message?: string }>(`/api/accounts/${accountId}/connect`)
-      toast.push(response.message ?? '连接请求已发送', 'success')
+      if (liveDesktopUrl) {
+        const opened = revealRemoteDesktopWindow(desktopWindow)
+        toast.push(
+          opened
+            ? response.message ?? '登录窗口已打开，已自动打开远程登录桌面。'
+            : '登录窗口已打开，但浏览器拦截了远程桌面弹窗。请点击页面上的「打开远程登录桌面」。',
+          opened ? 'success' : 'info',
+        )
+      } else {
+        toast.push(response.message ?? '连接请求已发送', 'success')
+      }
       await invalidateAccount()
     } catch (caught) {
+      discardReservedRemoteDesktopWindow(desktopWindow)
       toast.push(getErrorMessage(caught), 'error')
     } finally {
       setConnecting(false)
@@ -239,7 +257,7 @@ export function AccountDetailPage() {
         <Callout tone="info" icon={<Monitor size={18} aria-hidden="true" />}>
           <strong>登录在远程桌面中完成</strong>
           <p>
-            {`点击「连接账号」后，Chromium 会在服务器上的虚拟桌面中打开${account.hasPassword ? '，并尝试用已保存的密码自动登录' : ''}。请打开远程登录桌面（noVNC）查看；如出现验证码、二次验证或自动填写未成功，请在 Chromium 窗口中手动完成。登录成功后本页会自动更新为「已连接」。登录窗口最长保留 10 分钟。`}
+            {`点击「连接账号」后，Chromium 会在服务器上的虚拟桌面中打开${account.hasPassword ? '，并尝试用已保存的密码自动登录' : ''}，同时自动打开远程登录桌面（noVNC）。如出现验证码、二次验证或自动填写未成功，请在远程桌面里的 Chromium 窗口中手动完成。登录成功后本页会自动更新为「已连接」。登录窗口最长保留 10 分钟；如果浏览器拦截了弹窗，可点下方链接打开。`}
           </p>
           <p>
             <a className="text-link" href={liveDesktopUrl} target="_blank" rel="noreferrer">

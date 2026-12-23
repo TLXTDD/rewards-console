@@ -20,6 +20,11 @@ import {
 } from '../components/ui'
 import { api, getErrorMessage } from '../lib/api'
 import { formatNumber, formatRelative } from '../lib/format'
+import {
+  discardReservedRemoteDesktopWindow,
+  reserveRemoteDesktopWindow,
+  revealRemoteDesktopWindow,
+} from '../lib/remote-desktop'
 
 export function AccountsPage() {
   const queryClient = useQueryClient()
@@ -62,16 +67,29 @@ export function AccountsPage() {
 
   async function handleConnect(account: AccountDto) {
     if (connectingId) return
+    // 必须在点击事件里同步预留标签页，否则连接接口返回后再开窗会被浏览器拦截。
+    const desktopWindow = reserveRemoteDesktopWindow(liveDesktopUrl)
     setConnectingId(account.id)
     try {
       const response = await api.post<{ account: AccountDto; message?: string }>(`/api/accounts/${account.id}/connect`)
-      toast.push(response.message ?? '连接请求已发送', 'success')
+      if (liveDesktopUrl) {
+        const opened = revealRemoteDesktopWindow(desktopWindow)
+        toast.push(
+          opened
+            ? response.message ?? '登录窗口已打开，已自动打开远程登录桌面。'
+            : '登录窗口已打开，但浏览器拦截了远程桌面弹窗。请点击页面上的「打开远程登录桌面」。',
+          opened ? 'success' : 'info',
+        )
+      } else {
+        toast.push(response.message ?? '连接请求已发送', 'success')
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['accounts'] }),
         queryClient.invalidateQueries({ queryKey: ['overview'] }),
         queryClient.invalidateQueries({ queryKey: ['tasks'] }),
       ])
     } catch (caught) {
+      discardReservedRemoteDesktopWindow(desktopWindow)
       toast.push(getErrorMessage(caught), 'error')
     } finally {
       setConnectingId(null)
@@ -144,7 +162,7 @@ export function AccountsPage() {
         <Callout tone="info" icon={<Monitor size={18} aria-hidden="true" />}>
           <strong>登录在远程桌面中完成</strong>
           <p>
-            {`点击账号旁的「连接」后，Chromium 会在服务器上的虚拟桌面中打开；保存了密码的账号会自动尝试登录。请打开远程登录桌面（noVNC）查看，如出现验证码、二次验证或自动填写未成功，请在 Chromium 窗口中手动完成。登录成功后账号会自动变为「已连接」。`}
+            {`点击账号旁的「连接」后，Chromium 会在服务器上的虚拟桌面中打开，并自动打开远程登录桌面（noVNC）；保存了密码的账号会自动尝试登录。如出现验证码、二次验证或自动填写未成功，请在远程桌面里的 Chromium 窗口中手动完成。登录成功后账号会自动变为「已连接」；如果浏览器拦截了弹窗，可点下方链接打开。`}
           </p>
           <p>
             <a className="text-link" href={liveDesktopUrl} target="_blank" rel="noreferrer">

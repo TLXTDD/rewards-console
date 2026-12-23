@@ -39,7 +39,8 @@
 `AccountDto`：`id, name, email, locale, timezone, enabled, notes, hasPassword, hasTotp, sessionState, sessionMessage, sessionCheckedAt, points, enabledTaskCount, lastRunAt, createdAt, updatedAt`。
 
 - 状态：`unlinked`、`connected`、`needs_human`、`expired`（`expired` 保留）。
-- `POST /api/accounts/:id/connect`：调用 `liveRuntime.startLogin(account)`。Chromium 打开有头登录窗口；保存密码且 `LIVE_AUTO_LOGIN=true` 时自动尝试填写/提交；轮询 Rewards 面板 DOM 的「可用积分」确认登录，成功置 `connected` 并同步积分；约 10 分钟超时关闭窗口。
+- `POST /api/accounts/:id/connect`：调用 `liveRuntime.startLogin(account)`。Chromium 打开有头登录窗口；保存密码且 `LIVE_AUTO_LOGIN=true` 时自动尝试填写/提交；轮询 Rewards 面板 DOM 的「可用积分」确认登录，成功置 `connected` 并同步积分；约 10 分钟超时关闭窗口。返回的 `message` 只描述窗口状态，不要求用户复制地址。
+- 前端连接交互：账号页「连接」与账号详情「连接账号 / 重新登录」在点击事件内同步预留名为 `rewards-console-remote-desktop` 的标签页（避免接口返回后被弹窗拦截）；接口成功后导航到 `liveDesktopUrl`；若同名远程桌面已存在（跨域）只聚焦、不刷新正在登录的页面；接口失败则关闭 `about:blank` 占位页（已有远程桌面不受影响）；弹窗仍被拦截时用 info Toast 提示点击页面上的「打开远程登录桌面」链接。
 - `POST /api/accounts/:id/disconnect`：置 `unlinked`。删除账号会清理 profile。有活动运行时禁止连接/删除（按路由校验）。
 - `GET /api/accounts/:id` 返回 `{account, tasks, recentRuns}`。
 
@@ -96,6 +97,7 @@
 
 - `/setup`、`/login`；`/` 概览；`/accounts`、`/accounts/:id`；`/tasks`；`/schedules`；`/runs`、`/runs/:id`；`/points`；`/notifications`；`/settings`。
 - 全局显示「浏览器自动执行 · 实验性」说明条；无演示模式横幅/模式切换。账号页/详情/设置页在配置了远程桌面时显示「打开远程登录桌面」。
+- 账号页连接、账号详情的连接/重新登录自动打开或复用远程登录桌面标签页；账号页/详情/设置页保留手动链接作为弹窗被拦截时的兜底。
 - 通知对话框按类型动态渲染字段；可选字段可留空；编辑时敏感字段留空保持原值；类型切换重新填写必填字段。
 - 响应式：桌面侧栏、移动抽屉；390px 无横向溢出；支持空状态、骨架、错误重试、toast、键盘焦点。
 
@@ -104,7 +106,7 @@
 - `pnpm typecheck`：contracts/server/web 严格检查。
 - `pnpm test`：Vitest 8 文件 / 31 项；`createTestApp` 注入 `FakeLiveRuntime`（`tests/fake-live-runtime.ts`）模拟 5 任务成功/跳过/取消，不访问网络；通知测试用本地 HTTP capture server、mock fetch 与 nodemailer spy。
 - `pnpm build`：服务端 tsc + 前端 Vite 生产构建。
-- `pnpm e2e`：先 build；启动 `scripts/e2e-server.mts`（`FakeLiveRuntime`）与临时 DATA_DIR；覆盖 setup → 空态 → 加账号/连接/运行/重试 → 多账号概览 → 主要页面/任务抽屉 → 通知 14 渠道与 Webhook/Server酱 → 计划触发通知 → 设置 → 移动端 → 改密/登录 → console/5xx 检查。
+- `pnpm e2e`：先 build；启动 `scripts/e2e-server.mts`（`FakeLiveRuntime`）与临时 DATA_DIR，并设置 E2E 用 `LIVE_DESKTOP_URL`（本地假 noVNC 页面）；覆盖 setup → 空态 → 加账号/连接时自动打开远程桌面标签页/重新登录复用标签页/运行/重试 → 多账号概览 → 主要页面/任务抽屉 → 通知 14 渠道与 Webhook/Server酱 → 计划触发通知 → 设置 → 移动端 → 改密/登录 → console/5xx 检查。
 - 生产入口 `apps/server/src/index.ts` 始终构造 `PlaywrightLiveRuntime`；`BuildApplicationOptions.liveRuntime` 仅供测试注入。
 
 ## 14. 已知限制

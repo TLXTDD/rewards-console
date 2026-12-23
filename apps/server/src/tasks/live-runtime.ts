@@ -272,7 +272,7 @@ export class PlaywrightLiveRuntime implements LiveRuntime {
     if (this.closing) throw new AppError(503, 'LIVE_RUNTIME_CLOSING', '服务正在关闭')
     if (this.loginWatchers.has(account.id)) {
       return this.desktopUrl
-        ? `这个账号的登录窗口已经打开，请到远程桌面 ${this.desktopUrl} 中完成登录。`
+        ? '这个账号的登录窗口已经打开，请在远程桌面中完成登录。'
         : '这个账号的登录窗口已经打开，请在弹出的浏览器里完成登录。'
     }
     this.loginWatchers.add(account.id)
@@ -322,7 +322,7 @@ export class PlaywrightLiveRuntime implements LiveRuntime {
       ? '已保存密码，会自动尝试登录；如出现验证码或二次验证请在窗口中手动完成'
       : '请在 Chromium 窗口中完成 Microsoft 登录'
     return this.desktopUrl
-      ? `登录窗口已在远程桌面中打开。请打开 ${this.desktopUrl}；${autoHint}。登录成功后账号会自动变为已连接。`
+      ? `登录窗口已在远程桌面中打开；${autoHint}。登录成功后账号会自动变为已连接。`
       : `本机浏览器已打开；${autoHint}。登录成功后账号会自动变为已连接。`
   }
 
