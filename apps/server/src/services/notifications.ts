@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto'
 import nodemailer from 'nodemailer'
+import { runStatusLabels } from '@rewards-console/contracts'
 import type {
   NotificationChannelDto,
   NotificationCreateInput,
@@ -7,6 +8,7 @@ import type {
   NotificationType,
   NotificationUpdateInput,
   RunDetailDto,
+  RunStatus,
 } from '@rewards-console/contracts'
 import type { Db } from '../db/database'
 import { parseJson } from '../db/database'
@@ -80,6 +82,51 @@ const STATUS_EVENT: Partial<Record<string, NotificationEvent>> = {
   partial: 'run.partial',
   failed: 'run.failed',
   needs_human: 'run.needs_human',
+}
+
+interface RunBatchRow {
+  id: string
+  source: 'manual' | 'schedule'
+  schedule_id: string | null
+  name: string
+  created_at: string
+  completed_at: string | null
+  notified_at: string | null
+}
+
+interface BatchRunRow {
+  id: string
+  account_name: string
+  status: RunStatus
+  summary: string | null
+  error: string | null
+}
+
+interface BatchSkippedRow {
+  account_id: string
+  account_name: string | null
+  status: 'skipped' | 'cancelled'
+  reason: string | null
+  run_at: string
+}
+
+function batchEvents(runs: BatchRunRow[]): Set<NotificationEvent> {
+  const events = new Set<NotificationEvent>()
+  for (const run of runs) {
+    const event: NotificationEvent | undefined =
+      run.status === 'interrupted' ? 'run.failed' : STATUS_EVENT[run.status]
+    if (event) events.add(event)
+  }
+  return events
+}
+
+function overallBatchEvent(events: Set<NotificationEvent>, runs: BatchRunRow[]): NotificationEvent | null {
+  if (events.size === 0) return null
+  if (events.size === 1) return [...events][0] ?? null
+  const hasSuccess = runs.some((run) => run.status === 'succeeded' || run.status === 'partial')
+  if (hasSuccess) return 'run.partial'
+  if (events.has('run.needs_human')) return 'run.needs_human'
+  return 'run.failed'
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -439,7 +486,16 @@ export class NotificationService {
     )
   }
 
+  /**
+   * 计划触发或一次「立即运行」多账号会带上 batchId：等同一批次的账号全部结束
+   * （包括被跳过的账号）后只发一条合并通知，避免每个账号各发一遍。
+   * 没有 batchId 的单账号运行 / 重试保持原有的一次运行一条通知。
+   */
   async notifyRunFinished(detail: RunDetailDto): Promise<void> {
+    if (detail.run.batchId) {
+      await this.notifyBatchIfComplete(detail.run.batchId)
+      return
+    }
     const eventName = STATUS_EVENT[detail.run.status]
     if (!eventName) return
     const rows = this.listRows().filter((row) => {
@@ -461,6 +517,116 @@ export class NotificationService {
     for (const result of results) {
       if (result.status === 'rejected') {
         console.warn('[通知] 投递失败：', result.reason instanceof Error ? result.reason.message : result.reason)
+      }
+    }
+  }
+
+  /**
+   * 批次完成条件：没有待触发的随机计划账号，也没有排队/运行中的同批次运行。
+   * notification 层不依赖调度器对象，只读取持久化的批次/待触发表，避免循环依赖。
+   * 用 notified_at 原子占位，保证同一批次只发一次。
+   */
+  async notifyBatchIfComplete(batchId: string): Promise<void> {
+    const db = this.db
+    const batch = db.prepare('SELECT * FROM run_batches WHERE id = ?').get(batchId) as RunBatchRow | undefined
+    if (!batch || batch.notified_at) return
+
+    const pending = (
+      db
+        .prepare("SELECT COUNT(*) AS count FROM scheduled_account_runs WHERE batch_id = ? AND status = 'pending'")
+        .get(batchId) as { count: number }
+    ).count
+    if (pending > 0) return
+
+    const active = (
+      db
+        .prepare("SELECT COUNT(*) AS count FROM runs WHERE batch_id = ? AND status IN ('queued','running')")
+        .get(batchId) as { count: number }
+    ).count
+    if (active > 0) return
+
+    const now = nowIso()
+    const claim = db
+      .prepare(
+        `UPDATE run_batches
+         SET completed_at = COALESCE(completed_at, ?), notified_at = ?
+         WHERE id = ? AND notified_at IS NULL`,
+      )
+      .run(now, now, batchId)
+    if (claim.changes === 0) return
+
+    const runs = db
+      .prepare(
+        `SELECT r.id, r.status, r.summary, r.error, a.name AS account_name
+         FROM runs r JOIN accounts a ON a.id = r.account_id
+         WHERE r.batch_id = ?
+         ORDER BY r.created_at ASC, r.rowid ASC`,
+      )
+      .all(batchId) as BatchRunRow[]
+    const skipped = db
+      .prepare(
+        `SELECT s.account_id, a.name AS account_name, s.status, s.reason, s.run_at
+         FROM scheduled_account_runs s LEFT JOIN accounts a ON a.id = s.account_id
+         WHERE s.batch_id = ? AND s.status IN ('skipped','cancelled')
+         ORDER BY s.run_at ASC, s.rowid ASC`,
+      )
+      .all(batchId) as BatchSkippedRow[]
+
+    const events = batchEvents(runs)
+    const eventName = overallBatchEvent(events, runs)
+    if (!eventName) return
+
+    const rows = this.listRows().filter((row) => {
+      if (row.enabled !== 1) return false
+      const subscribed = parseJson<NotificationEvent[]>(row.events_json, [])
+      return subscribed.some((event) => events.has(event))
+    })
+    if (rows.length === 0) return
+
+    const totalAccounts = runs.length + skipped.length
+    const accountLabel =
+      totalAccounts === 1
+        ? runs[0]?.account_name ?? skipped[0]?.account_name ?? '账号'
+        : `${totalAccounts} 个账号`
+    const title = `Rewards Console · ${EVENT_LABELS[eventName]} · ${accountLabel}`
+
+    const counts = {
+      succeeded: runs.filter((run) => run.status === 'succeeded').length,
+      partial: runs.filter((run) => run.status === 'partial').length,
+      failed: runs.filter((run) => run.status === 'failed' || run.status === 'interrupted').length,
+      needsHuman: runs.filter((run) => run.status === 'needs_human').length,
+      cancelled: runs.filter((run) => run.status === 'cancelled').length,
+      skipped: skipped.length,
+    }
+    const textLines: string[] = []
+    if (batch.name) textLines.push(`批次：${batch.name}`)
+    if (totalAccounts > 1) {
+      const parts = [
+        counts.succeeded > 0 ? `成功 ${counts.succeeded}` : '',
+        counts.partial > 0 ? `部分完成 ${counts.partial}` : '',
+        counts.failed > 0 ? `失败 ${counts.failed}` : '',
+        counts.needsHuman > 0 ? `需人工 ${counts.needsHuman}` : '',
+        counts.cancelled > 0 ? `已取消 ${counts.cancelled}` : '',
+        counts.skipped > 0 ? `跳过 ${counts.skipped}` : '',
+      ].filter(Boolean)
+      textLines.push(`汇总：${totalAccounts} 个账号 · ${parts.join(' · ')}`)
+    }
+    for (const run of runs) {
+      const detail = run.summary ?? run.error ?? ''
+      const errorHint = run.error && run.error !== run.summary ? `原因：${run.error}` : ''
+      const line = [detail, errorHint].filter(Boolean).join('；') || '运行结束'
+      textLines.push(`${run.account_name}（${runStatusLabels[run.status] ?? run.status}）：${line}`)
+    }
+    for (const item of skipped) {
+      const name = item.account_name ?? '已删除账号'
+      textLines.push(`${name}（${item.status === 'cancelled' ? '已取消' : '已跳过'}）：${item.reason ?? '未执行'}`)
+    }
+    const text = textLines.join('\n')
+
+    const results = await Promise.allSettled(rows.map((row) => this.deliver(row, title, text, eventName)))
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        console.warn('[通知] 批次投递失败：', result.reason instanceof Error ? result.reason.message : result.reason)
       }
     }
   }

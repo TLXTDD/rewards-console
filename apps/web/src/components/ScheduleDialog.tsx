@@ -44,6 +44,7 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
   const [preset, setPreset] = useState<string>('0 8 * * *')
   const [customCron, setCustomCron] = useState('0 8 * * *')
   const [timezone, setTimezone] = useState(defaultTimezone)
+  const [randomWindow, setRandomWindow] = useState(30)
   const [enabled, setEnabled] = useState(true)
   const [accountIds, setAccountIds] = useState<Set<string>>(new Set())
   const [taskIds, setTaskIds] = useState<Set<string>>(new Set())
@@ -58,6 +59,7 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
     setPreset(matchingPreset ? matchingPreset.expression : 'custom')
     setCustomCron(expression)
     setTimezone(schedule?.timezone ?? defaultTimezone)
+    setRandomWindow(schedule?.randomWindowMinutes ?? 30)
     setEnabled(schedule?.enabled ?? true)
     setAccountIds(new Set(schedule?.accountIds ?? []))
     setTaskIds(new Set(schedule?.taskIds ?? []))
@@ -96,6 +98,10 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
       setError('请填写 cron 表达式。')
       return
     }
+    if (!Number.isFinite(randomWindow) || randomWindow < 0 || randomWindow > 180) {
+      setError('随机错峰窗口需要在 0–180 分钟之间。')
+      return
+    }
     setBusy(true)
     setError(null)
     try {
@@ -104,6 +110,7 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
         cronExpr: effectiveCron,
         timezone,
         enabled,
+        randomWindowMinutes: randomWindow,
         accountIds: [...accountIds],
         taskIds: [...taskIds],
       }
@@ -131,7 +138,7 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
       open={open}
       onClose={onClose}
       title={editing ? '编辑计划' : '新建计划'}
-      description="计划会按设定的时区触发；到点时只给已连接且启用的账号创建运行。"
+      description="计划会按设定的时区触发；到点后每个已连接且启用的账号会在随机错峰窗口内各自触发，避免同时完成。"
       size="lg"
       dismissible={!busy}
       footer={
@@ -218,6 +225,32 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
           <span>时间预览</span>
           <strong>{effectiveCron ? preview : '请输入 cron 表达式'}</strong>
           <small>{timezone}</small>
+        </div>
+        <div className="form-grid cols-2">
+          <Field
+            label="随机错峰窗口（分钟）"
+            htmlFor="schedule-random-window"
+            hint="基准时间到点后，每个账号在这个窗口内随机错开执行；0 = 所有账号同时触发（不推荐）。"
+          >
+            <Input
+              id="schedule-random-window"
+              type="number"
+              min={0}
+              max={180}
+              step={1}
+              value={Number.isFinite(randomWindow) ? randomWindow : 0}
+              onChange={(event) => setRandomWindow(Number(event.target.value))}
+            />
+          </Field>
+          <div className="cron-preview">
+            <span>错峰预览</span>
+            <strong>
+              {randomWindow > 0
+                ? `基准时间后 0–${randomWindow} 分钟内随机`
+                : '所有账号在基准时间同时触发'}
+            </strong>
+            <small>{randomWindow > 0 ? '每个账号时间不同，实际时间以计划卡片为准' : '推荐设置 30 分钟以上以降低同时触发的风险'}</small>
+          </div>
         </div>
         <label className="check-row">
           <input type="checkbox" className="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />

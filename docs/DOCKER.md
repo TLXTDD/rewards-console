@@ -3,6 +3,8 @@
 面向希望把 **Rewards Console / 奖励控制台** 部署在自己的 Docker 主机、NAS 或云服务器上的用户。默认使用 `docker compose` 一条命令完成构建和启动；数据落在 Docker 命名卷里，升级与重建容器不会丢数据。
 
 > **2026-12-22 更新：演示模式已彻底移除。** 应用现在只有浏览器自动执行一种运行方式，设置接口不再有 `mode` / `demoSeedAvailable`，`/api/demo/seed` 已删除；通知渠道扩展为 14 种。本文档下方“已验证记录”中较早涉及演示模式/模式切换的条目仅作历史记录，操作说明已按 live-only 更新。
+>
+> **2026-12-23 更新：** 自动登录遇到「在 GitHub 上登录」页会先点「其他登录方法」→「使用密码」；计划新增随机错峰窗口与各账号独立时间（默认 30 分钟，可设 0–180 分钟）；计划与多账号立即运行改为整批合并成一条通知。数据库自动迁移到 schema v2（先备份再升级）。
 
 > **先确认范围**
 >
@@ -130,6 +132,7 @@ COOKIE_SECURE=false
 **登录窗口的时限与常见情况：**
 
 - 打开登录窗口后，服务端最多等待约 **10 分钟**；超时未完成登录会关闭 Chromium，需要重新点「连接账号」。只要窗口已打开，重复点「连接 / 重新登录」会复用已打开的远程桌面标签页并聚焦，不会重复弹窗；如果浏览器拦截了远程桌面弹窗，允许本站弹出窗口或点页面上的「打开远程登录桌面」链接。
+- 若账号登录时出现「在 GitHub 上登录」提示页（Microsoft 账户由 GitHub 凭据支持）：自动登录会自动点击「其他登录方法」→「使用密码」，再填写保存的密码；不会点「使用 GitHub 登录」。若出现通行密钥、验证码、二次验证或页面改版，请在远程桌面中手动完成。
 - 登录成功后服务端会自动关闭浏览器（远程桌面会短暂只剩桌面，之后 noVNC 仍可继续打开，用于下一个账号）。每个账号使用独立的 Chromium profile，保存在数据卷 `/data/profiles/<accountId>/`。
 - 如果 noVNC 页面空白或连不上：先确认 6080 端口映射/SSH 隧道；再在容器内查看 `/tmp/websockify.log`、`/tmp/x11vnc.log`、`/tmp/xvfb.log`（见[故障排查](#7-故障排查)）。
 - 如果 Chromium 页面打不开 Microsoft 登录页：确保容器能出网访问 Microsoft/Bing；公司网络、区域限制或额外验证可能需要你在自己的网络环境中处理。本程序不会绕过验证码、指纹或风控。
@@ -383,9 +386,10 @@ docker run --rm --user node -v rewards-console_rewards-data:/data:ro rewards-con
 - **演示模式移除与通知渠道扩展（2026-12-22，live-only）**：彻底移除演示执行器、演示种子、`mode` 设置、`/api/demo/seed`、前端模式切换/横幅与相关测试；服务端运行器始终为 Playwright Chromium（测试通过注入 `FakeLiveRuntime` 覆盖 RunManager/调度/通知）。通知由 4 种扩展为 14 种：Server酱、PushPlus、企业微信机器人、钉钉机器人（可选加签）、飞书机器人（可选签名）、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、邮件（SMTP，nodemailer）与 Webhook；可选字段、URL/邮箱/端口校验与各渠道请求格式均有测试。`pnpm typecheck`、`pnpm test`（8 文件 / 31 项）、`pnpm build`、`pnpm e2e`（live-only，约 20 秒，console error 0、5xx 0）通过；README、SPEC、DOCKER 与截图更新。
 - **Docker live-only 重启验证（2026-12-22 最终）**：重建镜像并重启默认容器 `rewards-console-rewards-console-1`，状态 `healthy`，控制台与 noVNC 均返回 200。命名卷 `rewards-console_rewards-data` 保留：2 个真实账号仍为 `connected`（积分 25076 / 182），6 条历史运行保留；旧版遗留的 `app_settings.mode=live` 键在启动时清理；`/api/demo/seed` 未登录返回 401（认证后 404），前端 bundle 不再包含「演示模式」「载入演示数据」；服务端日志为「浏览器自动执行已启用：Playwright Chromium（实验性功能）」。
 - **连接时自动打开远程桌面（2026-12-23）**：账号页「连接」与账号详情「连接账号 / 重新登录」在点击事件内同步预留 `rewards-console-remote-desktop` 标签页，连接成功后跳转 `LIVE_DESKTOP_URL`；同名远程桌面已打开时只聚焦不刷新；接口失败关闭 `about:blank` 占位页；弹窗被拦截时用 info Toast 提示使用页面上的「打开远程登录桌面」链接。`pnpm typecheck`、`pnpm test`（8 文件 / 31 项）、`pnpm build`、`pnpm e2e`（约 22 秒，新增假 noVNC 页面并断言自动打开、重新登录复用同一标签页）通过；截图更新。Docker 镜像重建并重启后 `healthy`，保留 `rewards-console_rewards-data` 卷（2 个真实账号仍 `connected`，6 条历史运行），控制台与 noVNC 均返回 200。
+- **GitHub 联合登录改用密码 + 随机错峰计划 + 批次合并通知（2026-12-23）**：`advanceLoginToPasswordEntry` 自动识别「在 GitHub 上登录」并点击「其他登录方法」→「使用密码」；真实页面探测（容器内独立 profile、账号 `1931920948@qq.com`）成功到达「输入你的密码」页，探测未提交真实密码。计划增加 `randomWindowMinutes`（默认 30，0–180）与确定性账号级随机偏移；到期前预览各账号秒级时间，到期后持久化 pending 并每 500ms 错峰入队；修改/停用/删除计划取消 pending，重启继续。`run_batches` + `scheduled_account_runs` + `runs.batch_id` 让计划触发、计划立即触发与多账号立即运行等待整批结束后只发一条合并通知。DB schema 自动迁移 1→2（先在真实库副本验证，再备份原库后升级；真实库 2 个账号仍 `connected`、6 条运行保留）。`pnpm typecheck`、`pnpm test`（9 文件 / 42 项）、`pnpm build`、`pnpm e2e`（约 30 秒，账号=2、运行=7，含错峰预览/编辑、计划与手动批次各只发 1 条通知）通过；README、SPEC、DOCKER、截图更新。默认容器已重建并重启，`healthy`，控制台/noVNC 均 200。
 - **无头 Chromium 与生命周期**：在容器内以 `node` 用户用持久化 profile 启动 Headless Chromium 161.0.8219.4 并渲染测试页成功（`HEADLESS_OK`）；`docker compose stop` 收到 SIGTERM 后约 1 秒内优雅退出，`docker compose start` 后重新 `healthy`。登录 watcher 打开窗口约 10 分钟后超时关闭，重启容器会结束未完成的登录窗口。
 - **最终状态**：独立测试项目/卷已清理；默认项目 `rewards-console` 已用最新镜像在 **127.0.0.1:4310**（控制台）与 **127.0.0.1:6080**（noVNC）运行且 `healthy`，`noVNC` 返回 200。现有命名卷 `rewards-console_rewards-data` 保留，当前 `setupRequired:false`、浏览器自动执行，含 2 个账号与 profile；两个账号均已连接，登录与自动填写已验证；每日活动均为 3/3、必应搜索均为 1/1；账号 A 日常任务 40/40，账号 B 日常任务 0/0；积分随下一轮运行同步到面板最新值。
-- **未验证 / 需手动**：移动应用签到（Bing 手机 App 专属，网页无签到入口）、Edge 激活（需在 Edge 中激活）；Server酱、PushPlus、企业微信、钉钉、飞书、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、SMTP 等外部通知渠道的真实投递（自动化测试覆盖请求构造、字段校验、SMTP 调用与本地 Webhook）；HTTPS 与 noVNC 反向代理；非 `linux/arm64` 架构构建、跨架构构建。live-only 自动化与通知测试见 README「测试与验证」。
+- **未验证 / 需手动**：移动应用签到（Bing 手机 App 专属，网页无签到入口）、Edge 激活（需在 Edge 中激活）；GitHub 联合登录页之后的真实密码提交（只验证到密码输入框）；随机错峰在真实 Rewards 账号上的多日定时触发（用可控基准时间与短窗口验证）；Server酱、PushPlus、企业微信、钉钉、飞书、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、SMTP 等外部通知渠道的真实投递（自动化测试覆盖请求构造、字段校验、SMTP 调用与本地 Webhook）；HTTPS 与 noVNC 反向代理；非 `linux/arm64` 架构构建、跨架构构建。自动化测试见 README「测试与验证」。
 
 ## 10. 相关文件
 

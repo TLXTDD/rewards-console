@@ -521,30 +521,100 @@ async function runE2E() {
       await shot('12-notifications.png')
     })
 
-    await step('创建计划 → 立即触发 → 运行成功 → 收到 run.succeeded → 删除计划', async () => {
+    await step('计划：随机错峰预览 → 编辑对话框 → 立即触发 2 个账号 → 合并一条通知 → 删除', async () => {
       const created = await context.request.post(`${base}/api/schedules`, {
         data: {
           name: '每日早晨巡航',
           cronExpr: '0 8 * * *',
           timezone: 'Asia/Shanghai',
-          accountIds: [xiaoman.id],
+          accountIds: [xiaoman.id, linxi.id],
           taskIds: ['session.check', 'rewards.search'],
+          randomWindowMinutes: 30,
         },
       })
       check(created.status() === 201, '创建计划成功')
       const schedule = await created.json()
+      check(schedule.randomWindowMinutes === 30, '计划保存随机错峰窗口 30 分钟')
+      check(
+        Array.isArray(schedule.accountNextRuns) &&
+          schedule.accountNextRuns.length === 2 &&
+          new Set(schedule.accountNextRuns.map((item) => item.runAt)).size === 2,
+        '计划返回两个账号各自不同的下次随机时间',
+      )
+      await page.goto(`${base}/schedules`, { waitUntil: 'networkidle' })
+      const scheduleCard = page.locator('.schedule-card').filter({ hasText: '每日早晨巡航' })
+      await scheduleCard.waitFor()
+      await scheduleCard.locator('.schedule-account-time strong').filter({ hasText: ACCOUNT_NAME }).waitFor()
+      const cardText = await scheduleCard.innerText()
+      check(cardText.includes('错峰 30 分钟'), '计划卡片显示随机错峰窗口')
+      check(cardText.includes(ACCOUNT_NAME) && cardText.includes(SECOND_ACCOUNT_NAME), '计划卡片显示各账号独立的下次时间')
+      check((await scheduleCard.locator('.schedule-account-time').count()) === 2, '计划卡片展示 2 个账号的时间')
+      await shot('14-schedules.png')
+      await scheduleCard.getByRole('button', { name: '编辑计划 每日早晨巡航' }).click()
+      const scheduleDialog = page.locator('dialog.modal[open]')
+      await scheduleDialog.waitFor()
+      check((await page.inputValue('#schedule-random-window')) === '30', '编辑计划对话框显示随机错峰窗口')
+      await scheduleDialog.getByRole('button', { name: '取消', exact: true }).click()
+      await scheduleDialog.waitFor({ state: 'hidden' })
+
       const triggered = await context.request.post(`${base}/api/schedules/${schedule.id}/trigger`)
       check(triggered.status() === 200, '触发计划成功')
       const triggerBody = await triggered.json()
-      check(triggerBody.queued === 1, '计划排队 1 个运行')
+      check(triggerBody.queued === 2, '计划立即触发排队 2 个运行')
       const hook = await poll(
         () => receivedHooks.map((item) => JSON.parse(item.body)).find((body) => body.event === 'run.succeeded'),
         '本地 Webhook 收到 run.succeeded 通知',
         12_000,
       )
-      check(hook.title.includes(ACCOUNT_NAME), 'run.succeeded 通知包含账号名')
+      check(hook.title.includes('2 个账号'), '统一通知标题说明 2 个账号')
+      check(hook.text.includes(ACCOUNT_NAME) && hook.text.includes(SECOND_ACCOUNT_NAME), '统一通知正文包含两个账号')
+      check(hook.text.includes('批次：每日早晨巡航'), '统一通知包含计划名')
+      await page.waitForTimeout(800)
+      const succeededHooks = receivedHooks
+        .map((item) => JSON.parse(item.body))
+        .filter((body) => body.event === 'run.succeeded')
+      check(succeededHooks.length === 1, '2 个账号只发 1 条 run.succeeded 通知')
       const deleted = await context.request.delete(`${base}/api/schedules/${schedule.id}`)
       check(deleted.status() === 200, '删除计划成功')
+    })
+
+    await step('多账号立即运行：界面按批次提交，全部完成后只发一条合并通知', async () => {
+      const succeededBefore = receivedHooks
+        .map((item) => JSON.parse(item.body))
+        .filter((body) => body.event === 'run.succeeded').length
+      await page.goto(`${base}/`, { waitUntil: 'networkidle' })
+      await page
+        .locator('.topbar-actions')
+        .getByRole('button', { name: '立即运行', exact: true })
+        .click()
+      const dialog = page.locator('dialog.modal[open]')
+      await dialog.waitFor()
+      await page.waitForTimeout(250)
+      check((await dialog.locator('.check-card:has(input:checked)').count()) === 2, '立即运行默认选中 2 个已连接账号')
+      const [batchResponse] = await Promise.all([
+        page.waitForResponse(
+          (response) => response.url() === `${base}/api/runs/batch` && response.request().method() === 'POST',
+        ),
+        dialog.getByRole('button', { name: /^运行 2 个账号$/ }).click(),
+      ])
+      check(batchResponse.status() === 201, 'POST /api/runs/batch 返回 201')
+      const batch = await batchResponse.json()
+      check(batch.runs.length === 2 && Boolean(batch.batchId), '批次接口返回共享 batchId 与 2 个运行')
+      await dialog.waitFor({ state: 'hidden' })
+      const hook = await poll(() => {
+        const succeeded = receivedHooks
+          .map((item) => JSON.parse(item.body))
+          .filter((body) => body.event === 'run.succeeded')
+        return succeeded.length > succeededBefore ? succeeded[succeeded.length - 1] : null
+      }, '多账号立即运行完成并收到合并通知', 12_000)
+      await page.waitForTimeout(800)
+      const succeededAfter = receivedHooks
+        .map((item) => JSON.parse(item.body))
+        .filter((body) => body.event === 'run.succeeded').length
+      check(succeededAfter === succeededBefore + 1, '2 个账号立即运行也只发 1 条合并通知')
+      check(hook.title.includes('2 个账号'), '合并通知标题说明 2 个账号')
+      check(hook.text.includes('批次：立即运行'), '合并通知包含手动批次名称')
+      check(hook.text.includes(ACCOUNT_NAME) && hook.text.includes(SECOND_ACCOUNT_NAME), '合并通知列出两个账号')
     })
 
     // ---------------------------------------------------------------------

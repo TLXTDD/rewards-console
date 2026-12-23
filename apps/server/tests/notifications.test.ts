@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import nodemailer from 'nodemailer'
 import type { NotificationChannelDto, RunDetailDto } from '@rewards-console/contracts'
-import { clientFor, createTestApp, setupAdmin, type TestApp } from './helpers'
+import { clientFor, connectAccount, createAccount, createTestApp, setupAdmin, type TestApp } from './helpers'
 
 let testApp: TestApp | undefined
 let server: Server | undefined
@@ -48,6 +48,7 @@ function sampleRunDetail(status: RunDetailDto['run']['status']): RunDetailDto {
       trigger: 'manual',
       status,
       scheduleId: null,
+      batchId: null,
       taskIds: ['rewards.search'],
       taskNames: ['搜索积分'],
       createdAt: now,
@@ -357,6 +358,102 @@ describe('通知渠道', () => {
     } finally {
       transportSpy.mockRestore()
     }
+  })
+
+
+  it('多账号立即运行共享批次：全部结束后只发送一条合并通知', async () => {
+    const capture = await startCaptureServer()
+    testApp = await createTestApp({ fakeDelayMs: 15 })
+    const cookie = await setupAdmin(testApp.app)
+    const client = clientFor(testApp.app, cookie)
+    const first = await createAccount(client, { name: '小满', email: 'batch-a@example.com' })
+    const second = await createAccount(client, { name: '林溪', email: 'batch-b@example.com' })
+    await connectAccount(client, first.id)
+    await connectAccount(client, second.id)
+    const channel = await client.post('/api/notifications', {
+      name: '批次通知',
+      type: 'webhook',
+      events: ['run.succeeded', 'run.partial', 'run.failed', 'run.needs_human'],
+      config: { url: `${capture.baseUrl}/batch` },
+    })
+    expect(channel.statusCode).toBe(201)
+
+    const started = await client.post('/api/runs/batch', { accountIds: [first.id, second.id] })
+    expect(started.statusCode).toBe(201)
+    const batch = started.json<{ batchId: string | null; runs: { id: string; batchId: string | null }[]; failures: unknown[] }>()
+    expect(batch.batchId).toBeTruthy()
+    expect(batch.runs).toHaveLength(2)
+    expect(batch.runs.every((run) => run.batchId === batch.batchId)).toBe(true)
+    expect(batch.failures).toEqual([])
+
+    await new Promise<void>((resolve, reject) => {
+      const deadline = Date.now() + 8_000
+      const timer = setInterval(() => {
+        const done = batch.runs.every((run) => {
+          const detail = testApp!.ctx.runs.getDetail(run.id)
+          return ['succeeded', 'partial', 'failed', 'needs_human', 'cancelled', 'interrupted'].includes(detail.run.status)
+        })
+        if (done) {
+          clearInterval(timer)
+          resolve()
+        } else if (Date.now() > deadline) {
+          clearInterval(timer)
+          reject(new Error('batch runs did not finish'))
+        }
+      }, 20)
+    })
+    const waitStart = Date.now()
+    while (capture.messages.length < 1 && Date.now() - waitStart < 4_000) await new Promise((r) => setTimeout(r, 20))
+    await new Promise((r) => setTimeout(r, 350))
+    expect(capture.messages).toHaveLength(1)
+    const body = JSON.parse(capture.messages[0]!.body) as { event: string; title: string; text: string }
+    expect(body.event).toBe('run.succeeded')
+    expect(body.title).toContain('2 个账号')
+    expect(body.text).toContain('批次：立即运行')
+    expect(body.text).toContain('小满')
+    expect(body.text).toContain('林溪')
+    expect(body.text).toContain('汇总：2 个账号')
+    expect(capture.messages[0]!.url).toBe('/batch')
+  })
+
+  it('计划立即触发也按批次合并，只发一条通知', async () => {
+    const capture = await startCaptureServer()
+    testApp = await createTestApp({ fakeDelayMs: 10 })
+    const cookie = await setupAdmin(testApp.app)
+    const client = clientFor(testApp.app, cookie)
+    const first = await createAccount(client, { name: '一号', email: 'plan-batch-a@example.com' })
+    const second = await createAccount(client, { name: '二号', email: 'plan-batch-b@example.com' })
+    await connectAccount(client, first.id)
+    await connectAccount(client, second.id)
+    const channel = await client.post('/api/notifications', {
+      name: '计划批次通知',
+      type: 'webhook',
+      events: ['run.succeeded'],
+      config: { url: `${capture.baseUrl}/plan` },
+    })
+    expect(channel.statusCode).toBe(201)
+    const created = await client.post('/api/schedules', {
+      name: '统一通知验证',
+      cronExpr: '0 8 * * *',
+      timezone: 'Asia/Shanghai',
+      accountIds: [first.id, second.id],
+      taskIds: ['session.check'],
+      randomWindowMinutes: 0,
+    })
+    expect(created.statusCode).toBe(201)
+    const scheduleId = created.json<{ id: string }>().id
+    const triggered = await client.post(`/api/schedules/${scheduleId}/trigger`)
+    expect(triggered.json()).toEqual({ queued: 2, skipped: 0 })
+    const deadline = Date.now() + 8_000
+    while (capture.messages.length < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20))
+    await new Promise((r) => setTimeout(r, 350))
+    expect(capture.messages).toHaveLength(1)
+    const body = JSON.parse(capture.messages[0]!.body) as { event: string; title: string; text: string }
+    expect(body.event).toBe('run.succeeded')
+    expect(body.title).toContain('2 个账号')
+    expect(body.text).toContain('批次：统一通知验证')
+    expect(body.text).toContain('一号')
+    expect(body.text).toContain('二号')
   })
 
 })

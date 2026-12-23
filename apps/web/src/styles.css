@@ -3645,6 +3645,18 @@ dialog.modal::backdrop {
   font-size: 10.5px;
 }
 
+.schedule-window {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: #6a5220;
+  background: #fbf1dc;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
 .schedule-meta {
   display: flex;
   flex-wrap: wrap;
@@ -3657,6 +3669,52 @@ dialog.modal::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.schedule-account-times {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  color: var(--ink-muted);
+  font-size: 10.5px;
+}
+
+.schedule-account-times-label {
+  color: var(--ink-faint);
+  font-size: 10px;
+  letter-spacing: 0.03em;
+}
+
+.schedule-account-time {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-soft);
+  white-space: nowrap;
+}
+
+.schedule-account-time strong {
+  color: var(--ink-2);
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+.schedule-account-time time {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+}
+
+.schedule-account-times-empty {
+  color: var(--ink-faint);
+  font-size: 10.5px;
 }
 
 .schedule-switch {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { applyTaskConfig } from '../src/tasks/catalog'
-import { parseAvailablePointsFromText, parseRewardsProgress } from '../src/tasks/live-runtime'
+import {
+  OTHER_SIGN_IN_METHODS_PATTERN,
+  PASSWORD_SIGN_IN_METHOD_PATTERN,
+  parseAvailablePointsFromText,
+  parseRewardsProgress,
+} from '../src/tasks/live-runtime'
 
 describe('浏览器运行器：从 Rewards 面板读取可用积分', () => {
   it('解析新版中文面板的「可用积分」文本', () => {
@@ -49,5 +54,22 @@ describe('浏览器运行器：新版 Rewards 连续打卡进度', () => {
     expect(applyTaskConfig('rewards.search', { desktopCount: 35, mobileCount: 20, pauseSeconds: 4 })).toEqual({
       desktopCount: 35,
     })
+  })
+})
+
+describe('浏览器运行器：GitHub 联合登录页改用密码登录', () => {
+  it('识别「其他登录方法」入口，且不会误点 GitHub 登录或下一步', () => {
+    expect(OTHER_SIGN_IN_METHODS_PATTERN.test('其他登录方法')).toBe(true)
+    expect(OTHER_SIGN_IN_METHODS_PATTERN.test('Other sign-in options')).toBe(true)
+    expect(OTHER_SIGN_IN_METHODS_PATTERN.test('使用 GitHub 登录')).toBe(false)
+    expect(OTHER_SIGN_IN_METHODS_PATTERN.test('下一步')).toBe(false)
+  })
+
+  it('只选择「使用密码」，不会误选使用 GitHub 或通行密钥登录', () => {
+    expect(PASSWORD_SIGN_IN_METHOD_PATTERN.test('使用密码')).toBe(true)
+    expect(PASSWORD_SIGN_IN_METHOD_PATTERN.test('使用你的密码')).toBe(true)
+    expect(PASSWORD_SIGN_IN_METHOD_PATTERN.test('Use your password')).toBe(true)
+    expect(PASSWORD_SIGN_IN_METHOD_PATTERN.test('使用 GitHub 登录')).toBe(false)
+    expect(PASSWORD_SIGN_IN_METHOD_PATTERN.test('使用人脸、指纹、PIN 或安全密钥')).toBe(false)
   })
 })

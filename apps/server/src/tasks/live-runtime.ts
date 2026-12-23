@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { chromium } from 'playwright'
-import type { BrowserContext, Page } from 'playwright'
+import type { BrowserContext, Locator, Page } from 'playwright'
 import type { AccountDto } from '@rewards-console/contracts'
 import { AppError, errorMessage } from '../lib/errors'
 import type { AccountsService } from '../services/accounts'
@@ -10,6 +10,85 @@ import type { TaskContext, TaskDefinition, TaskResult } from './types'
 const REWARDS_HOME = 'https://rewards.bing.com/'
 const REWARDS_EARN = 'https://rewards.bing.com/earn'
 const DASHBOARD_API = 'https://rewards.bing.com/api/getuserinfo'
+
+/** Microsoft 登录页的「其他登录方法」入口（GitHub 联合登录提示页）。 */
+export const OTHER_SIGN_IN_METHODS_PATTERN =
+  /^(?:其他登录方法|其他登入方法|其他登录方式|其他登入方式|其他登錄方式|使用其他方式登录|使用其他方式登入|使用另一种方式登录|Use another sign-in method|Use another sign in method|Other sign-in options|Other sign in options|Sign in another way|Try another way to sign in)$/i
+
+/** 「其他登录方法」列表里的密码登录选项，避免误点「使用 GitHub 登录」等入口。 */
+export const PASSWORD_SIGN_IN_METHOD_PATTERN =
+  /^(?:使用密码|使用密碼|使用你的密码|使用你的密碼|Use your password|Use password|Use your Microsoft account password|Sign in with a password|Sign in with password|Use a password)$/i
+
+const PASSWORD_INPUT_SELECTOR = '#passwordEntry, input[name="passwd"], input[type="password"]'
+
+async function findVisibleAction(page: Page, name: RegExp): Promise<Locator | null> {
+  const candidates = page
+    .getByRole('button', { name })
+    .or(page.getByRole('link', { name }))
+    .or(page.getByText(name, { exact: true }))
+  const count = await candidates.count().catch(() => 0)
+  for (let index = 0; index < count; index += 1) {
+    const candidate = candidates.nth(index)
+    if (await candidate.isVisible().catch(() => false)) return candidate
+  }
+  return null
+}
+
+/**
+ * 等到密码输入框出现；如果 Microsoft 把账号导向 GitHub 联合登录提示页，
+ * 依次选择「其他登录方法」→「使用密码」，回到普通的密码登录。
+ * 找不到入口或超时会抛出，由调用方保留窗口交给用户手动处理；不尝试绕过验证。
+ */
+export async function advanceLoginToPasswordEntry(
+  page: Page,
+  options: { timeoutMs?: number; log?: (message: string) => void } = {},
+): Promise<void> {
+  const deadline = Date.now() + (options.timeoutMs ?? 20_000)
+  const passwordInput = page.locator(PASSWORD_INPUT_SELECTOR).first()
+  let openedOtherMethods = false
+  let selectedPasswordMethod = false
+  while (Date.now() < deadline) {
+    if (await passwordInput.isVisible().catch(() => false)) return
+
+    if (!selectedPasswordMethod) {
+      const passwordMethod = await findVisibleAction(page, PASSWORD_SIGN_IN_METHOD_PATTERN)
+      if (passwordMethod) {
+        const clicked = await passwordMethod
+          .click({ timeout: 3_000 })
+          .then(() => true)
+          .catch(() => false)
+        if (clicked) {
+          selectedPasswordMethod = true
+          options.log?.('检测到其他登录方式页面，已选择「使用密码」')
+          await page.waitForTimeout(400)
+          continue
+        }
+      }
+    }
+
+    // 密码页本身也带「其他登录方法」链接；只有页面里还没有密码输入框时才去点它，
+    // 避免密码框正在加载的瞬间被误跳回方式选择页。
+    const hasPasswordField = (await passwordInput.count().catch(() => 0)) > 0
+    if (!openedOtherMethods && !hasPasswordField) {
+      const otherMethods = await findVisibleAction(page, OTHER_SIGN_IN_METHODS_PATTERN)
+      if (otherMethods) {
+        const clicked = await otherMethods
+          .click({ timeout: 3_000 })
+          .then(() => true)
+          .catch(() => false)
+        if (clicked) {
+          openedOtherMethods = true
+          options.log?.('检测到 GitHub 联合登录页，已展开「其他登录方法」')
+          await page.waitForTimeout(400)
+          continue
+        }
+      }
+    }
+
+    await page.waitForTimeout(300)
+  }
+  await passwordInput.waitFor({ state: 'visible', timeout: 2_000 })
+}
 
 const SEARCH_TOPICS = [
   '今日天气',
@@ -385,8 +464,9 @@ export class PlaywrightLiveRuntime implements LiveRuntime {
       await this.clickSubmit(page)
       log('已填写账号邮箱，等待密码输入框')
 
-      const passwordInput = page.locator('#passwordEntry, input[name="passwd"], input[type="password"]').first()
-      await passwordInput.waitFor({ state: 'visible', timeout: 20_000 })
+      await advanceLoginToPasswordEntry(page, { log })
+      const passwordInput = page.locator(PASSWORD_INPUT_SELECTOR).first()
+      await passwordInput.waitFor({ state: 'visible', timeout: 3_000 })
       await passwordInput.fill(password)
       await this.clickSubmit(page)
       log('已用保存的密码提交登录；如出现验证码或二次验证，请在远程桌面中手动完成')

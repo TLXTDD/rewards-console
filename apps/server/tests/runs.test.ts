@@ -187,4 +187,37 @@ describe('运行管理器与测试运行器', () => {
     const missing = await client.get('/api/runs/run_missing')
     expect(missing.statusCode).toBe(404)
   })
+
+  it('多账号批次提交部分失败时保留成功队列，并返回失败原因', async () => {
+    testApp = await createTestApp()
+    const cookie = await setupAdmin(testApp.app)
+    const client = clientFor(testApp.app, cookie)
+    const active = await createAccount(client, { name: '可运行账号', email: 'batch-ok@example.com' })
+    const disabled = await createAccount(client, { name: '已停用账号', email: 'batch-disabled@example.com' })
+    await connectAccount(client, active.id)
+    await connectAccount(client, disabled.id)
+    const patched = await client.patch(`/api/accounts/${disabled.id}`, { enabled: false })
+    expect(patched.statusCode).toBe(200)
+
+    const invalid = await client.post('/api/runs/batch', { accountIds: [] })
+    expect(invalid.statusCode).toBe(400)
+
+    const submitted = await client.post('/api/runs/batch', {
+      accountIds: [active.id, disabled.id],
+      taskIds: ['session.check'],
+    })
+    expect(submitted.statusCode).toBe(201)
+    const result = submitted.json<{
+      batchId: string | null
+      runs: RunDto[]
+      failures: { accountId: string; code: string; message: string }[]
+    }>()
+    expect(result.batchId).toBeTruthy()
+    expect(result.runs).toHaveLength(1)
+    expect(result.runs[0]).toMatchObject({ accountId: active.id, batchId: result.batchId, trigger: 'manual' })
+    expect(result.failures).toHaveLength(1)
+    expect(result.failures[0]).toMatchObject({ accountId: disabled.id, code: 'ACCOUNT_DISABLED' })
+    const finished = await waitForRun(testApp.ctx, result.runs[0]!.id)
+    expect(finished.run.status).toBe('succeeded')
+  })
 })

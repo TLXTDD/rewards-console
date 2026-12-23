@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarClock, ListChecks, Pencil, Plus, Trash2, Users, Zap } from 'lucide-react'
+import { CalendarClock, ListChecks, Pencil, Plus, Timer, Trash2, Users, Zap } from 'lucide-react'
 import type { AccountDto, ScheduleDto, SettingsDto, TaskCatalogItem } from '@rewards-console/contracts'
 import { ScheduleDialog } from '../components/ScheduleDialog'
 import { useToast } from '../components/Toast'
@@ -123,7 +123,7 @@ export function SchedulesPage() {
     <PageHeader
       eyebrow="自动运行"
       title="计划"
-      description="用 cron 和时区安排自动运行。到点时，只有已连接且启用的账号会被排队。"
+      description="用 cron、时区和随机错峰窗口安排自动运行。到点后每个已连接账号会在窗口内各自触发，避免同时完成。"
       actions={
         <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={openCreate}>
           新建计划
@@ -160,7 +160,7 @@ export function SchedulesPage() {
           <EmptyState
             icon={<CalendarClock size={26} aria-hidden="true" />}
             title="没有计划，先手动运行吧"
-            description="你可以创建一个计划，例如每天早上 08:00 给所有已连接账号安排一轮任务；在那之前，也可以随时在右上角点「立即运行」。"
+            description="你可以创建一个计划，例如每天早上 08:00 给所有已连接账号安排一轮任务，并让各账号在随机窗口内错开执行；在那之前，也可以随时在右上角点「立即运行」。"
             action={
               <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={openCreate}>
                 新建第一个计划
@@ -171,6 +171,7 @@ export function SchedulesPage() {
       ) : (
         <div className="schedule-cards">
           {schedules.map((schedule) => {
+            const randomWindow = schedule.randomWindowMinutes ?? 0
             const accountLabel =
               schedule.accountIds.length === 0
                 ? '全部启用且已连接的账号'
@@ -185,7 +186,7 @@ export function SchedulesPage() {
                     .join('、')
             const nextLabel =
               schedule.enabled && schedule.nextRunAt
-                ? formatDateTime(schedule.nextRunAt, { timeZone: schedule.timezone })
+                ? formatDateTime(schedule.nextRunAt, { timeZone: schedule.timezone, seconds: randomWindow > 0 })
                 : schedule.enabled
                   ? '未安排'
                   : '已停用'
@@ -203,6 +204,10 @@ export function SchedulesPage() {
                     <p className="schedule-human">
                       {describeCron(schedule.cronExpr)} <code>{schedule.cronExpr}</code>
                       <span className="schedule-tz">{schedule.timezone}</span>
+                      <span className="schedule-window">
+                        <Timer size={12} aria-hidden="true" />
+                        {randomWindow > 0 ? `错峰 ${randomWindow} 分钟` : '同时触发'}
+                      </span>
                     </p>
                     <div className="schedule-meta">
                       <span>
@@ -212,6 +217,26 @@ export function SchedulesPage() {
                         <ListChecks size={14} aria-hidden="true" /> {taskLabel}
                       </span>
                     </div>
+                    {randomWindow > 0 ? (
+                      <div className="schedule-account-times" aria-label="各账号下次运行时间">
+                        <span className="schedule-account-times-label">各账号下次运行</span>
+                        {schedule.accountNextRuns.length > 0 ? (
+                          schedule.accountNextRuns.map((item) => {
+                            const account = accounts.find((candidate) => candidate.id === item.accountId)
+                            return (
+                              <span key={item.accountId} className="schedule-account-time">
+                                <strong>{account?.name ?? '已删除账号'}</strong>
+                                <time dateTime={item.runAt}>
+                                  {formatDateTime(item.runAt, { timeZone: schedule.timezone, seconds: true })}
+                                </time>
+                              </span>
+                            )
+                          })
+                        ) : (
+                          <span className="schedule-account-times-empty">暂无可执行的已连接账号</span>
+                        )}
+                      </div>
+                    ) : null}
                   </div>
                   <div className="schedule-switch">
                     <Switch

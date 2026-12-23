@@ -4,7 +4,7 @@ import path from 'node:path'
 
 export type Db = InstanceType<typeof Database>
 
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 
 const V1_SCHEMA = `
 CREATE TABLE users (
@@ -147,6 +147,42 @@ CREATE TABLE app_settings (
 );
 `
 
+const V2_MIGRATION = `
+CREATE TABLE run_batches (
+  id TEXT PRIMARY KEY,
+  source TEXT NOT NULL CHECK (source IN ('manual','schedule')),
+  schedule_id TEXT REFERENCES schedules(id) ON DELETE SET NULL,
+  name TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  completed_at TEXT,
+  notified_at TEXT
+);
+CREATE INDEX idx_run_batches_created ON run_batches(created_at);
+
+CREATE TABLE scheduled_account_runs (
+  id TEXT PRIMARY KEY,
+  schedule_id TEXT NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+  batch_id TEXT NOT NULL REFERENCES run_batches(id) ON DELETE CASCADE,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  run_at TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending','triggered','skipped','cancelled')),
+  run_id TEXT REFERENCES runs(id) ON DELETE SET NULL,
+  reason TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_scheduled_account_runs_due ON scheduled_account_runs(status, run_at);
+CREATE INDEX idx_scheduled_account_runs_batch ON scheduled_account_runs(batch_id);
+CREATE INDEX idx_scheduled_account_runs_schedule ON scheduled_account_runs(schedule_id);
+
+ALTER TABLE schedules ADD COLUMN random_window_seconds INTEGER NOT NULL DEFAULT 1800;
+ALTER TABLE schedules ADD COLUMN random_seed TEXT NOT NULL DEFAULT '';
+UPDATE schedules SET random_seed = lower(hex(randomblob(16))) WHERE random_seed = '';
+
+ALTER TABLE runs ADD COLUMN batch_id TEXT REFERENCES run_batches(id) ON DELETE SET NULL;
+CREATE INDEX idx_runs_batch ON runs(batch_id);
+`
+
 export function openDatabase(filename: string): Db {
   if (filename !== ':memory:') {
     fs.mkdirSync(path.dirname(filename), { recursive: true })
@@ -159,14 +195,22 @@ export function openDatabase(filename: string): Db {
 }
 
 export function migrate(db: Db): number {
-  const current = Number(db.pragma('user_version', { simple: true }) ?? 0)
+  let current = Number(db.pragma('user_version', { simple: true }) ?? 0)
   if (current === 0) {
     const run = db.transaction(() => {
       db.exec(V1_SCHEMA)
-      db.pragma(`user_version = ${SCHEMA_VERSION}`)
+      db.pragma('user_version = 1')
     })
     run()
-    return SCHEMA_VERSION
+    current = 1
+  }
+  if (current === 1) {
+    const run = db.transaction(() => {
+      db.exec(V2_MIGRATION)
+      db.pragma('user_version = 2')
+    })
+    run()
+    current = 2
   }
   if (current > SCHEMA_VERSION) {
     throw new Error(`数据库结构版本 ${current} 高于当前应用支持的版本（${SCHEMA_VERSION}）`)

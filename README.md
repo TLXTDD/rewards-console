@@ -14,11 +14,13 @@
 | --- | --- |
 | ![账号详情](docs/screenshots/account-detail.png) | ![任务目录](docs/screenshots/tasks.png) |
 
-| 通知渠道 | 设置 |
+| 计划（随机错峰） | 通知渠道 |
 | --- | --- |
-| ![通知](docs/screenshots/notifications.png) | ![设置](docs/screenshots/settings.png) |
+| ![计划](docs/screenshots/schedules.png) | ![通知](docs/screenshots/notifications.png) |
 
-<img src="docs/screenshots/mobile-overview.png" alt="移动端概览" width="320" />
+| 设置 | 移动端 |
+| --- | --- |
+| ![设置](docs/screenshots/settings.png) | <img src="docs/screenshots/mobile-overview.png" alt="移动端概览" width="300" /> |
 
 > 截图来自 live-only 端到端测试（测试运行器代替 Chromium 访问 Microsoft，不包含真实账号数据）。
 
@@ -28,10 +30,10 @@
 - **账号管理**：多个 Rewards 账号；名称、邮箱、语言、账号时区、启停、备注、可选密码与 TOTP 密钥；状态 `待登录 / 已连接 / 需人工处理`；连接、断开、编辑、删除。
 - **任务目录（5 个）**：会话体检、每日活动、必应搜索打卡、活动与连续打卡、日常任务；每个账号独立开关与配置。
 - **运行**：立即运行（可选多个账号与指定任务）、按账号互斥排队、步骤时间线、SSE 实时日志、取消、重试；保留步骤、日志与结果摘要。
-- **计划**：cron 预设或自定义表达式、独立时区、账号多选、任务多选；支持启停、立即触发、编辑与删除。
+- **计划**：cron 预设或自定义表达式、独立时区、账号多选、任务多选；到点后每个账号在**随机错峰窗口**（默认 30 分钟，可设 0–180 分钟）内各自随机触发，避免所有账号同一时刻完成；支持启停、立即触发、编辑与删除。
 - **概览与积分**：今日完成进度、7 天成功率、待处理账号、下次计划、最近运行；积分走势与每次运行后的快照。
-- **通知（14 种渠道）**：Server酱、PushPlus、企业微信机器人、钉钉机器人、飞书机器人、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、邮件（SMTP）与 Webhook。支持事件订阅、启停、发送测试；配置加密保存，接口与页面不回显密钥。
-- **登录辅助**：保存密码的账号在连接时自动尝试填写/提交 Microsoft 登录表单（可用 `LIVE_AUTO_LOGIN=false` 关闭）；验证码、二次验证或自动填写失败时回退手动。配置了 `LIVE_DESKTOP_URL` 时，点「连接 / 重新登录」会自动打开 noVNC 远程登录桌面，已打开则复用同一标签页；浏览器拦截弹窗时提示改用页面上的链接。
+- **通知（14 种渠道）**：Server酱、PushPlus、企业微信机器人、钉钉机器人、飞书机器人、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、邮件（SMTP）与 Webhook。支持事件订阅、启停、发送测试；配置加密保存，接口与页面不回显密钥。计划触发或一次多账号「立即运行」会**合并成一条完成通知**，不再每个账号各发一遍。
+- **登录辅助**：保存密码的账号在连接时自动尝试填写/提交 Microsoft 登录表单（可用 `LIVE_AUTO_LOGIN=false` 关闭）；若账号被导向「在 GitHub 上登录」页，会自动点「其他登录方法」→「使用密码」再填密码；验证码、二次验证或自动填写失败时回退手动。配置了 `LIVE_DESKTOP_URL` 时，点「连接 / 重新登录」会自动打开 noVNC 远程登录桌面，已打开则复用同一标签页；浏览器拦截弹窗时提示改用页面上的链接。
 - **生产形态**：单个 Node 服务同时提供 API、SSE 与构建后的前端；Docker 镜像内置 Playwright Chromium、Xvfb 与 noVNC，可在 Docker 中通过远程桌面登录。
 
 ## 快速开始
@@ -75,9 +77,9 @@ pnpm dev
 
 1. 首次访问会转到 `/setup`，创建管理员（用户名 + 至少 8 位密码）；之后访问 `/login` 登录。
 2. 在概览页点「添加第一个账号」，填写 Rewards 账号名称与 Microsoft 邮箱（可选保存登录密码与 TOTP 密钥）。
-3. 进入账号详情，点「连接账号」：Chromium 会打开登录窗口；如果配置了远程登录桌面（Docker 部署默认如此），浏览器会**自动打开 noVNC 远程桌面标签页**（已打开则复用；被拦截时点页面上的「打开远程登录桌面」）。保存了密码的账号会自动尝试填写/提交；验证码、二次验证或自动填写失败时请手动完成。
+3. 进入账号详情，点「连接账号」：Chromium 会打开登录窗口；如果配置了远程登录桌面（Docker 部署默认如此），浏览器会**自动打开 noVNC 远程桌面标签页**（已打开则复用；被拦截时点页面上的「打开远程登录桌面」）。保存了密码的账号会自动尝试填写/提交；如果账号被导向「在 GitHub 上登录」提示页，会自动改走「其他登录方法 → 使用密码」。验证码、二次验证或自动填写失败时请手动完成。
 4. 登录成功后服务端从 Rewards 面板读取「可用积分」，把账号改为「已连接」，关闭登录窗口。
-5. 点「立即运行」，或到「计划」创建自动调度；在「通知」中配置 Server酱、企业微信、钉钉等渠道，运行结束时会按事件发送通知。
+5. 点「立即运行」，或到「计划」创建自动调度（默认带 30 分钟随机错峰窗口）；在「通知」中配置 Server酱、企业微信、钉钉等渠道，整批账号结束后会按事件发送一条合并通知。
 
 ## 任务目录
 
@@ -97,9 +99,20 @@ pnpm dev
 - Edge 激活需在 Edge 浏览器中完成；TOTP 密钥仅加密保存，不会自动生成验证码。
 - 不提供验证码绕过、指纹伪装或代理轮换；登录、验证与站点改版风险由使用者自行承担。
 
+## 计划与随机错峰
+
+- 计划用 cron 表达式 + 时区确定**基准时间**（例如每天 08:00）。新建或迁移后的计划默认 `randomWindowMinutes = 30`：到点后，每个已连接且启用的账号会在 `[基准时间, 基准时间 + 窗口]` 内各自随机取一个时间触发；窗口可在计划对话框 / API 中设为 `0–180` 分钟，`0` 表示不随机（同时触发，不推荐）。
+- **每个账号时间不同**：同一批最多 100 个账号，按 SHA-256(种子 + 基准时间 + 账号) 分配到互不重叠的秒级时间槽，再在槽内随机取秒；账号越多也会尽量均匀分散。不同日期/基准时间的偏移重新随机；同一账号不会在同一批里重复。
+- **时间可预览、可复现**：计划卡片展示「错峰 N 分钟」和各账号的「下次运行」时间（精确到秒，如 `08:01:39`、`08:17:55`），`nextRunAt` 是其中最早的时间。预览与实际触发使用同一算法；修改账号连接状态、修改计划或重启服务后以最新状态为准。
+- **持久化待触发**：到基准时间后，每个账号的 `run_at` 写入 `scheduled_account_runs`；服务端每 500ms 扫描到点账号并入队。重启后会继续处理未到点/已到点的 pending 行；修改、停用或删除计划会取消尚未触发的账号；已入队的运行继续完成。
+- **立即触发不等待随机窗口**：计划卡片上的「立即触发」会马上给当前已连接账号排队（仍记录为计划来源并共享同一批次）。自动 cron 触发才会按随机窗口错峰。
+- 到点时再检查账号：已停用、未连接或没有启用任务的账号会被跳过；若该批次还有其他账号运行，合并通知里会列出被跳过的账号与原因。
+
 ## 通知渠道
 
-在「通知」页添加渠道，选择要订阅的事件（运行成功 / 部分完成 / 运行失败 / 需要人工处理），保存后可点「发送测试」。通知由服务端在每轮运行结束后异步发送，最多等待约 8 秒（SMTP 为 15 秒），不会改变运行结果。
+在「通知」页添加渠道，选择要订阅的事件（运行成功 / 部分完成 / 运行失败 / 需要人工处理），保存后可点「发送测试」。通知由服务端在运行结束后异步发送，最多等待约 8 秒（SMTP 为 15 秒），不会改变运行结果。
+
+**统一通知规则**：计划自动触发、计划「立即触发」、以及一次多账号「立即运行」共享一个批次（`run_batches`）。服务端会等该批次所有账号都结束（运行成功/部分完成/失败/需人工/取消/被跳过/中断）后，**每个通知渠道只发一条合并消息**，标题类似「Rewards Console · 运行成功 · 2 个账号」，正文包含批次名、汇总计数和每个账号的状态/摘要/原因；不会再每个账号单独推一遍。单个账号的立即运行与重试仍是一条运行一条通知。批次混合状态时事件集合会合并（如成功+失败），渠道只要订阅了其中任一事件就会收到一条；没有可通知事件（全部取消/跳过）时不发消息。
 
 | 渠道 | 必填配置 | 可选配置 |
 | --- | --- | --- |
@@ -122,6 +135,7 @@ pnpm dev
 - Webhook 会以 JSON POST 发送 `{ event, title, text, timestamp }`；其它渠道按各自协议发送 Markdown/文本消息。
 - SMTP 端口 465 使用隐式 SSL，587/25 使用 STARTTLS（由 nodemailer 协商）；`to` 可填写多个以逗号分隔的地址。
 - 通知投递失败会记录到服务端日志，不会阻断运行。测试通知的标题为「Rewards Console 测试通知」。
+- 订阅事件按批次中出现的运行事件匹配；Webhook 的 `event` 字段在混合批次里取整体结论（如 `run.partial`），具体每个账号结果见 `text`。
 
 ## 数据、备份与恢复
 
@@ -185,19 +199,21 @@ pnpm e2e            # 生产构建上的 Playwright 端到端；需要先 pnpm b
 - 通过界面添加账号 → 连接时自动打开远程桌面标签页（重新登录复用同一标签页）→ 立即运行 → SSE → 5 个步骤成功（+103）→ 重试全部跳过
 - 第二账号与多账号概览、主要页面、任务抽屉、移动端 390px 无横向溢出
 - 通知渠道下拉 14 种、Server酱字段切换、Webhook 创建/发送测试、Server酱渠道配置
-- 计划创建 → 立即触发 → 收到 `run.succeeded` → 删除
+- 计划：随机错峰 30 分钟预览（两个账号时间不同）→ 卡片展示各账号下次时间 → 编辑对话框 → 立即触发 2 个账号 → 只收到 1 条合并的 `run.succeeded` 通知 → 删除
+- 多账号立即运行：界面提交 `/api/runs/batch` → 2 个账号全部结束后只收到 1 条合并通知
 - 设置保存/恢复（无模式切换入口）→ 修改密码 → 退出 → 旧密码失败 → 新密码登录
 - 结束检查：console error 0、5xx 0（仅一条预期旧密码 401）
 
 可选环境变量：`E2E_HEADED=1`、`E2E_SCREENSHOT_DIR=...`、`E2E_VERBOSE=1`、`E2E_BROWSER_PATH=...`。
 
-**当前验证状态（2026-12-22）：**
+**当前验证状态（2026-12-23）：**
 
-- `pnpm typecheck` 通过；`pnpm test`：8 个测试文件、**31 项通过**（含 14 种通知渠道校验/请求格式、SMTP、live-only 设置、运行/调度/通知与 Rewards 进度解析）。
-- `pnpm build` 通过；`pnpm e2e` 通过（约 22 秒，账号=2、运行=4，自动打开并复用远程桌面标签页，console error 0、5xx 0）。
-- Docker 镜像已按当前版本（live-only + 自动打开远程桌面）重建并重启默认容器，`healthy`；命名卷保留 2 个真实账号（均 `connected`，积分 25076 / 182）与 6 条历史运行；控制台与 noVNC 均返回 200；前端 bundle 已确认包含自动打开/拦截提示逻辑，`/api/demo/seed` 已删除。
-- 真实账号验证（2026-12-22）：两个账号通过 noVNC 自动填写登录成功；每日活动 3/3、必应搜索 1/1、活动进度读取与日常任务 15/40→40/40（搜索、测验、拼图）均在真实面板上确认；移动应用签到/Edge 激活无法通过网页完成。
-- **未验证**：Server酱、PushPlus、企业微信、钉钉、飞书、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、SMTP 等外部渠道的真实投递（自动化测试只验证了请求构造与本地 Webhook）；真实 Microsoft 账号在 Docker 中的完整端到端运行（Docker 已验证 noVNC 启动、登录页面与 profile 持久化）；自动打开远程桌面在 Edge/Chromium 测试中通过，Safari/Firefox 的弹窗策略未实测；HTTPS 反向代理；`linux/amd64` 等其它架构构建。
+- `pnpm typecheck` 通过；`pnpm test`：9 个测试文件、**42 项通过**（含随机错峰规划/实际延迟触发、批次合并通知、14 种通知渠道校验/请求格式、SMTP、live-only 设置、运行/调度与 Rewards 进度解析、GitHub 联合登录文案匹配）。
+- `pnpm build` 通过；`pnpm e2e` 通过（约 26–31 秒，账号=2、运行=7，含自动打开/复用远程桌面、随机错峰计划预览与编辑、计划/手动多账号合并通知，console error 0、5xx 0）。
+- Docker 镜像已按当前版本重建并重启默认容器，`healthy`；数据库自动从 schema v1 迁移到 v2（迁移前已备份，复制库上先验证），命名卷保留 2 个真实账号（均 `connected`，积分 25076 / 182）与 6 条历史运行；控制台与 noVNC 均返回 200；前端 bundle 已包含随机错峰/各账号时间/合并通知/自动打开逻辑。
+- **真实 GitHub 联合登录页验证（2026-12-23）**：在独立容器 profile 中使用 `1931920948@qq.com` 走到「在 GitHub 上登录」页，实际调用新版 `advanceLoginToPasswordEntry` 后自动点击「其他登录方法」→「使用密码」，成功到达「输入你的密码」页（密码框可见）；没有在该探测中提交真实密码。`gmail` 账号仍走标准密码页。
+- 真实账号历史验证（2026-12-22）：两个账号通过 noVNC 自动填写登录成功；每日活动 3/3、必应搜索 1/1、活动进度读取与日常任务 15/40→40/40（搜索、测验、拼图）均在真实面板上确认；移动应用签到/Edge 激活无法通过网页完成。
+- **未验证**：Server酱、PushPlus、企业微信、钉钉、飞书、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、SMTP 等外部渠道的真实投递（自动化测试只验证了请求构造与本地 Webhook）；GitHub 联合登录页之后的真实密码提交与登录态变化；随机错峰在真实 Rewards 账号上的多日定时触发（调度逻辑以可控基准时间 + 短窗口自动化验证）；自动打开远程桌面在 Edge/Chromium 测试中通过，Safari/Firefox 的弹窗策略未实测；HTTPS 反向代理；`linux/amd64` 等其它架构构建。
 
 ## HTTP API 速览
 
@@ -208,13 +224,13 @@ pnpm e2e            # 生产构建上的 Playwright 端到端；需要先 pnpm b
 | 公共 / 认证 | `GET /api/health` · `GET /api/auth/status` · `POST /api/auth/setup` · `POST /api/auth/login` · `POST /api/auth/logout` · `POST /api/auth/password` |
 | 账号 | `GET/POST /api/accounts` · `GET/PATCH/DELETE /api/accounts/:id` · `POST /api/accounts/:id/connect` · `POST /api/accounts/:id/disconnect` |
 | 任务配置 | `GET /api/tasks` · `PUT /api/accounts/:accountId/tasks/:taskId` |
-| 运行 | `GET/POST /api/runs` · `GET /api/runs/:id` · `GET /api/runs/:id/stream`（SSE） · `POST /api/runs/:id/cancel` · `POST /api/runs/:id/retry` |
+| 运行 | `GET/POST /api/runs` · `POST /api/runs/batch`（多账号共享批次） · `GET /api/runs/:id` · `GET /api/runs/:id/stream`（SSE） · `POST /api/runs/:id/cancel` · `POST /api/runs/:id/retry` |
 | 计划 | `GET/POST /api/schedules` · `PATCH/DELETE /api/schedules/:id` · `POST /api/schedules/:id/trigger` |
 | 概览 / 积分 | `GET /api/overview` · `GET /api/points?days=7|30|90` |
 | 通知 | `GET/POST /api/notifications` · `PATCH/DELETE /api/notifications/:id` · `POST /api/notifications/:id/test` |
 | 设置 | `GET/PATCH /api/settings` |
 
-补充：`GET /api/accounts/:id` 返回 `{account, tasks, recentRuns}`；`POST /api/accounts/:id/connect` 返回 `{account, message}`；`GET /api/runs/:id/stream` 发送包含 `run / steps / logs / generatedAt` 的完整快照，终态发送 `done` 并关闭。
+补充：`GET /api/accounts/:id` 返回 `{account, tasks, recentRuns}`；`POST /api/accounts/:id/connect` 返回 `{account, message}`；`GET /api/runs/:id/stream` 发送包含 `run / steps / logs / generatedAt` 的完整快照，终态发送 `done` 并关闭。`ScheduleDto` 新增 `randomWindowMinutes`、`accountNextRuns: {accountId, runAt}[]`；`RunDto` 新增 `batchId`（单账号运行/重试为 `null`）；`POST /api/runs/batch` 返回 `{batchId, runs, failures}`。
 
 ## 安全设计
 
@@ -253,8 +269,11 @@ rewards-console/
 - **实验性站点适配**：Rewards 页面/接口随时可能改版；选择器变化、地区差异、账号资格差异会导致失败或部分完成，任务会如实报告，不会伪装成功。
 - 移动应用签到（Bing 手机 App 专属）、Edge 激活需要手动；TOTP 不会自动生成验证码；不保存失败截图。
 - 浏览器可能拦截自动打开的远程桌面弹窗；此时 Toast 会提示，请使用账号页/详情/设置页中的「打开远程登录桌面」链接（同一浏览器标签页可复用）。
+- 自动登录对「在 GitHub 上登录」页的处理依赖 Microsoft 当前页面文案（其他登录方法 / 使用密码）；若微软改版、出现通行密钥/验证码/二次验证或密码失效，会停在登录窗口等待手动完成，程序不会绕过验证。
 - 搜索结果/积分到账存在延迟；搜索任务未确认时会返回 `partial`，稍后重跑可确认，不会重复刷搜索。
 - 登录窗口最长保留 10 分钟；服务重启会关闭未完成的登录窗口，但 profile 中的登录态会保留。
+- 随机错峰窗口最多 180 分钟，按秒分配并由 500ms 轮询触发（实际入队可能比计划晚不到 1 秒）；窗口内账号未连接、被停用、正在运行或没有启用任务时会被跳过。多个计划若撞到同一账号，仍受账号互斥保护，后到的会跳过。
+- 合并通知必须等同一批次所有账号结束（含随机窗口最晚的账号）才发送；如果某个账号长时间运行，通知会相应延后。批次没有重试队列，投递失败只记日志。
 - 无多用户、无内置 TLS、无独立 worker；任务执行在 Node 进程内异步进行，重启会中断正在进行的运行并恢复排队中的运行。
 - 通知依赖各第三方服务的协议与可用性；项目不内置重试队列，发送失败只记录日志。
 

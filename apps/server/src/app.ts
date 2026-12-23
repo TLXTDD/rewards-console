@@ -72,7 +72,12 @@ export async function buildApplication(options: BuildApplicationOptions = {}): P
     liveRuntime,
     onRunFinished: (detail) => notifications.notifyRunFinished(detail),
   })
-  const schedules = new ScheduleService({ db, accounts, runs })
+  const schedules = new ScheduleService({
+    db,
+    accounts,
+    runs,
+    onBatchChanged: (batchId) => notifications.notifyBatchIfComplete(batchId),
+  })
 
   const ctx: AppContext = {
     config,

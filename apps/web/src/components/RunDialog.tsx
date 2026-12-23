@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import type { AccountDto, RunDto, TaskCatalogItem } from '@rewards-console/contracts'
+import type { AccountDto, RunBatchResult, RunDto, TaskCatalogItem } from '@rewards-console/contracts'
 import { Play, RotateCcw } from 'lucide-react'
 import { api, getErrorMessage } from '../lib/api'
 import { Button, Callout, Field, Modal, Spinner } from './ui'
@@ -154,7 +154,8 @@ function RunDialog({
     setFailures([])
     const queued: string[] = []
     const failed: FailureItem[] = []
-    for (const accountId of selectedAccountIds) {
+    if (selectedAccountIds.length === 1) {
+      const accountId = selectedAccountIds[0]!
       const account = accounts.find((candidate) => candidate.id === accountId)
       try {
         await api.post<RunDto>('/api/runs', {
@@ -168,6 +169,30 @@ function RunDialog({
           name: account?.name ?? '未知账号',
           message: getErrorMessage(caught),
         })
+      }
+    } else {
+      // 多账号一次提交共享一个批次：服务端等全部账号结束后只发一条合并通知。
+      try {
+        const result = await api.post<RunBatchResult>('/api/runs/batch', {
+          accountIds: selectedAccountIds,
+          ...(selectedTaskIds.length > 0 ? { taskIds: selectedTaskIds } : {}),
+        })
+        for (const run of result.runs) queued.push(run.accountId)
+        for (const failure of result.failures) {
+          failed.push({
+            accountId: failure.accountId,
+            name: accounts.find((candidate) => candidate.id === failure.accountId)?.name ?? '未知账号',
+            message: failure.message,
+          })
+        }
+      } catch (caught) {
+        for (const accountId of selectedAccountIds) {
+          failed.push({
+            accountId,
+            name: accounts.find((candidate) => candidate.id === accountId)?.name ?? '未知账号',
+            message: getErrorMessage(caught),
+          })
+        }
       }
     }
     await Promise.all([
@@ -183,7 +208,14 @@ function RunDialog({
       setError('没有账号提交成功，请查看下面的原因。')
     }
     if (failed.length === 0) {
-      toast.push(queued.length > 0 ? `已提交 ${queued.length} 个运行` : '没有提交运行', 'success')
+      toast.push(
+        queued.length > 1
+          ? `已提交 ${queued.length} 个账号，全部结束后会合并发送一条通知`
+          : queued.length > 0
+            ? '已提交 1 个运行'
+            : '没有提交运行',
+        'success',
+      )
       onClose()
       return
     }

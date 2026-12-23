@@ -3,6 +3,7 @@ import type {
   LogLevel,
   RunDetailDto,
   RunDto,
+  RunBatchResult,
   RunLogDto,
   RunStatus,
   RunStepDto,
@@ -38,6 +39,7 @@ export interface RunRow {
   error: string | null
   summary: string | null
   needs_human_reason: string | null
+  batch_id: string | null
 }
 
 interface RunJoinRow extends RunRow {
@@ -71,6 +73,14 @@ export interface EnqueueInput {
   taskIds?: string[]
   trigger?: RunTrigger
   scheduleId?: string | null
+  batchId?: string | null
+}
+
+export interface EnqueueBatchInput {
+  accountIds: string[]
+  taskIds?: string[]
+  /** 批次显示名称（例如「立即运行」）；计划触发使用计划名称。 */
+  name?: string
 }
 
 export interface RunManagerDeps {
@@ -130,6 +140,8 @@ export class RunManager {
         // appendLog 已负责发布事件；没有订阅者时再发布一次也无副作用。
       }
       bus.emit(row.id)
+      // 批次中的运行被中断后也交给通知层检查；单账号运行没有事件映射，不会发通知。
+      this.notifyFinished(row.id)
     }
     this.scheduleTick()
   }
@@ -229,6 +241,7 @@ export class RunManager {
       trigger: row.trigger_type,
       status: row.status,
       scheduleId: row.schedule_id,
+      batchId: row.batch_id ?? null,
       taskIds,
       taskNames: taskIds.map(taskName),
       createdAt: row.created_at,
@@ -329,10 +342,18 @@ export class RunManager {
       this.assertNoActiveRun(account.id)
       this.deps.db
         .prepare(
-          `INSERT INTO runs (id, account_id, trigger_type, status, schedule_id, task_ids_json, created_at)
-           VALUES (?, ?, ?, 'queued', ?, ?, ?)`,
+          `INSERT INTO runs (id, account_id, trigger_type, status, schedule_id, batch_id, task_ids_json, created_at)
+           VALUES (?, ?, ?, 'queued', ?, ?, ?, ?)`,
         )
-        .run(runId, account.id, input.trigger ?? 'manual', input.scheduleId ?? null, JSON.stringify(taskIds), now)
+        .run(
+          runId,
+          account.id,
+          input.trigger ?? 'manual',
+          input.scheduleId ?? null,
+          input.batchId ?? null,
+          JSON.stringify(taskIds),
+          now,
+        )
       const insertStep = this.deps.db.prepare(
         `INSERT INTO run_steps (id, run_id, task_id, task_name, position, status, message)
          VALUES (?, ?, ?, ?, ?, 'queued', '')`,
@@ -345,6 +366,39 @@ export class RunManager {
     this.deps.bus.emit(runId)
     this.scheduleTick()
     return this.getRunDto(runId)
+  }
+
+  /**
+   * 一次「立即运行」选中多个账号时，创建共享批次并逐个排队。
+   * 部分账号失败（忙碌/停用/无任务）不影响其它账号；全部失败时不留下空批次。
+   */
+  enqueueBatch(input: EnqueueBatchInput): RunBatchResult {
+    const accountIds = [...new Set(input.accountIds)]
+    const batchId = newId('bat')
+    this.deps.db
+      .prepare(
+        `INSERT INTO run_batches (id, source, schedule_id, name, created_at)
+         VALUES (?, 'manual', NULL, ?, ?)`,
+      )
+      .run(batchId, input.name?.trim() || '立即运行', nowIso())
+    const runs: RunDto[] = []
+    const failures: RunBatchResult['failures'] = []
+    for (const accountId of accountIds) {
+      try {
+        runs.push(this.enqueue({ accountId, taskIds: input.taskIds, trigger: 'manual', batchId }))
+      } catch (error) {
+        failures.push({
+          accountId,
+          code: error instanceof AppError ? error.code : 'INTERNAL_ERROR',
+          message: errorMessage(error),
+        })
+      }
+    }
+    if (runs.length === 0) {
+      this.deps.db.prepare('DELETE FROM run_batches WHERE id = ?').run(batchId)
+      return { batchId: null, runs, failures }
+    }
+    return { batchId, runs, failures }
   }
 
   async cancelRun(runId: string): Promise<RunDto> {
@@ -366,6 +420,8 @@ export class RunManager {
       cancel()
       this.appendLog(runId, 'warn', '运行在开始前被取消')
       this.deps.bus.emit(runId)
+      // 批次里的排队运行被取消后，可能已经是该批次最后一个结束的成员。
+      this.notifyFinished(runId)
       return this.getRunDto(runId)
     }
 

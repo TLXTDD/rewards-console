@@ -114,3 +114,12 @@
 - **问题**：点击「连接账号」后只能看到提示「请到远程桌面 … 中完成登录」，需要手动复制/点击地址；连接接口返回后再 `window.open` 又容易被浏览器当作弹窗拦截。
 - **实现**：新增 `apps/web/src/lib/remote-desktop.ts`。账号页「连接」与账号详情「连接账号 / 重新登录」在点击事件内同步 `window.open('', 'rewards-console-remote-desktop')` 预留标签页（先显示加载占位）；接口成功后导航到 `LIVE_DESKTOP_URL`；同名远程桌面标签页已存在时只聚焦、不刷新；接口失败关闭 `about:blank` 占位页；若弹窗仍被拦截，用 info Toast 提示点击页面上的「打开远程登录桌面」链接。连接接口提示文案改为不依赖复制 URL。
 - **文档/测试**：README、`docs/SPEC.md`、`docs/DOCKER.md` 更新操作说明与故障排查；`scripts/e2e.mjs` 增加本地假 noVNC 页面并通过 `LIVE_DESKTOP_URL` 注入，断言连接自动打开标签页、重新登录复用同一标签页。`pnpm typecheck`、`pnpm test`（8 文件 / 31 项）、`pnpm build`、`pnpm e2e`（约 22 秒）通过；截图重新生成。Docker 镜像重建并重启，保留真实数据卷。
+
+## 2026-12-23 GitHub 联合登录、随机错峰计划与通知合并
+
+- **自动登录遇到 GitHub 联合登录页**：`live-runtime.ts` 新增 `advanceLoginToPasswordEntry`。邮箱提交后等待密码框期间，检测到「在 GitHub 上登录」/「其他登录方法」时点击它，在「使用另一种方式登录」页只选择「使用密码」，再交给原有密码填写/提交逻辑；不会选择「使用 GitHub 登录」或通行密钥。模式常量 `OTHER_SIGN_IN_METHODS_PATTERN` / `PASSWORD_SIGN_IN_METHOD_PATTERN` 支持中英文；自动登录日志记录两步选择。通过独立容器 profile 在真实登录页实测：`1931920948@qq.com` 从 GitHub 提示页自动走到「输入你的密码」密码框（未提交真实密码）；`gmail` 账号仍是标准密码页。
+- **计划随机错峰（每账号独立时间）**：新增 `schedule-planner.ts`，按 `SHA-256(seed:baseMs:accountId)` 给账号排序并分配互不重叠的秒级时间槽，窗口内随机取秒；工作区默认窗口 30 分钟（0–180）。`schedules` v2 增加 `random_window_seconds` 与 `random_seed`；`scheduled_account_runs` 持久化每个账号的 `run_at`、批次与状态。`ScheduleService` 在自动 cron 的 `currentRun()` 基准上安排 pending，500ms 扫描到点账号并检查账号仍启用/已连接/有任务后入队；到期前计划卡片可预览每账号时间；修改/停用/删除计划会取消 pending 并复查批次；重启继续处理 pending。
+- **统一合并通知**：新增 `run_batches` 表与 `runs.batch_id`；计划自动触发/立即触发、多账号「立即运行」（新 `POST /api/runs/batch`，前端 RunDialog 对多账号使用）共享批次。`NotificationService.notifyBatchIfComplete` 等待同批次 pending 清空且无 queued/running 运行后，以 `notified_at` 原子占位，只给每个匹配订阅事件的渠道发一条合并通知；正文含批次名、汇总与每账号结果/跳过原因；单账号运行/重试保持原有一次通知。事件集合按批次内运行合并，混合批次整体事件取 `run.partial` 等。
+- **验证**：`pnpm typecheck` 通过；`pnpm test` 9 文件 / **42 项** 通过（计划规划纯函数、真实延迟错峰触发与共享批次、手动/计划批次合并通知、批次部分失败、GitHub 文案匹配+原有 14 渠道/通知/运行/调度）；`pnpm build` 通过；`pnpm e2e` 通过（约 30 秒，账号=2、运行=7，计划卡片显示错峰窗口与各账号时间/编辑对话框、计划与手动 2 账号批次各只收 1 条通知、console error 0、5xx 0）。
+- **Docker 部署**：先备份真实 v1 数据库并在副本验证 v1→v2 迁移（2 账号/6 运行保留，新表与列生成）；随后重建镜像并重启默认容器，`healthy`，真实库自动迁移至 v2，账号仍 `connected`、历史运行保留；控制台与 noVNC 200，前端 bundle 含新 UI。
+- **未验证**：真实 GitHub 账号在「使用密码」页提交保存密码后的完整登录结果（只验证到密码框）；随机错峰在真实 Rewards 账号上的多日运行（用短窗口与可控基准时间自动化验证）；外部通知渠道真实投递。

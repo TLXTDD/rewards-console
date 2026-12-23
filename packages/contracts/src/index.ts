@@ -144,6 +144,8 @@ export interface RunDto {
   trigger: RunTrigger
   status: RunStatus
   scheduleId: string | null
+  /** 同一次「立即运行」多账号或计划触发的批次；单账号运行与重试为 null。 */
+  batchId: string | null
   taskIds: string[]
   taskNames: string[]
   createdAt: string
@@ -187,6 +189,11 @@ export interface RunStreamPayload extends RunDetailDto {
   generatedAt: string
 }
 
+export interface ScheduleAccountNextRun {
+  accountId: string
+  runAt: string
+}
+
 export interface ScheduleDto {
   id: string
   name: string
@@ -195,8 +202,13 @@ export interface ScheduleDto {
   enabled: boolean
   accountIds: string[]
   taskIds: string[]
+  /** 每个账号在基准 cron 时间后随机错开的最大窗口（分钟，0 = 不随机）。 */
+  randomWindowMinutes: number
   lastRunAt: string | null
+  /** 下一次实际账号运行时间（最早账号；没有可执行账号时回退到基准 cron 时间）。 */
   nextRunAt: string | null
+  /** 各账号下一次预计的实际运行时间；随机窗口生效时每个账号各不相同。 */
+  accountNextRuns: ScheduleAccountNextRun[]
   createdAt: string
   updatedAt: string
 }
@@ -360,6 +372,25 @@ export const runCreateInputSchema = z.object({
 })
 export type RunCreateInput = z.infer<typeof runCreateInputSchema>
 
+export const runBatchCreateInputSchema = z.object({
+  accountIds: z.array(z.string().min(1)).min(1).max(100),
+  taskIds: z.array(z.string().min(1)).max(20).optional(),
+})
+export type RunBatchCreateInput = z.infer<typeof runBatchCreateInputSchema>
+
+export interface RunBatchFailure {
+  accountId: string
+  code: string
+  message: string
+}
+
+export interface RunBatchResult {
+  /** 没有任何账号成功排队时为 null。 */
+  batchId: string | null
+  runs: RunDto[]
+  failures: RunBatchFailure[]
+}
+
 export const scheduleCreateInputSchema = z.object({
   name: z.string().trim().min(1, '请输入计划名称').max(60),
   cronExpr: z.string().trim().min(1).max(80),
@@ -367,6 +398,7 @@ export const scheduleCreateInputSchema = z.object({
   enabled: z.boolean().optional(),
   accountIds: z.array(z.string()).max(100).optional(),
   taskIds: z.array(z.string()).max(20).optional(),
+  randomWindowMinutes: z.number().min(0, '随机窗口不能小于 0').max(180, '随机窗口不能超过 180 分钟').optional(),
 })
 export type ScheduleCreateInput = z.infer<typeof scheduleCreateInputSchema>
 

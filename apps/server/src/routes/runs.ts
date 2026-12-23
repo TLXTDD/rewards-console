@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import {
   RUN_STATUSES,
   isTerminalRunStatus,
+  runBatchCreateInputSchema,
   runCreateInputSchema,
   type RunStatus,
   type RunStreamPayload,
@@ -36,6 +37,16 @@ export function registerRunRoutes(app: FastifyInstance, ctx: AppContext): void {
     const input = parseInput(runCreateInputSchema, request.body)
     const run = ctx.runs.enqueue({ accountId: input.accountId, taskIds: input.taskIds, trigger: 'manual' })
     return reply.status(201).send(run)
+  })
+
+  app.post('/api/runs/batch', async (request, reply) => {
+    const input = parseInput(runBatchCreateInputSchema, request.body)
+    const result = ctx.runs.enqueueBatch({
+      accountIds: input.accountIds,
+      taskIds: input.taskIds,
+      name: '立即运行',
+    })
+    return reply.status(201).send(result)
   })
 
   app.get('/api/runs/:id', async (request) => {
