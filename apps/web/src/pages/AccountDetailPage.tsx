@@ -50,6 +50,7 @@ import {
   reserveRemoteDesktopWindow,
   revealRemoteDesktopWindow,
 } from '../lib/remote-desktop'
+import { useI18n } from '../i18n'
 
 interface AccountDetailData {
   account: AccountDto
@@ -63,6 +64,7 @@ export function AccountDetailPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const toast = useToast()
+  const { t } = useI18n()
   const { openRun } = useRunDialog()
   const [editOpen, setEditOpen] = useState(false)
   const [connecting, setConnecting] = useState(false)
@@ -110,12 +112,12 @@ export function AccountDetailPage() {
         const opened = revealRemoteDesktopWindow(desktopWindow)
         toast.push(
           opened
-            ? response.message ?? '登录窗口已打开，已自动打开远程登录桌面。'
-            : '登录窗口已打开，但浏览器拦截了远程桌面弹窗。请点击页面上的「打开远程登录桌面」。',
+            ? response.message ?? t('登录窗口已打开，已自动打开远程登录桌面。')
+            : t('登录窗口已打开，但浏览器拦截了远程桌面弹窗。请点击页面上的「打开远程登录桌面」。'),
           opened ? 'success' : 'info',
         )
       } else {
-        toast.push(response.message ?? '连接请求已发送', 'success')
+        toast.push(response.message ?? t('连接请求已发送'), 'success')
       }
       await invalidateAccount()
     } catch (caught) {
@@ -131,7 +133,7 @@ export function AccountDetailPage() {
     setDisconnectBusy(true)
     try {
       await api.post(`/api/accounts/${accountId}/disconnect`)
-      toast.push('账号会话已断开', 'success')
+      toast.push(t('账号会话已断开'), 'success')
       setDisconnectOpen(false)
       await invalidateAccount()
     } catch (caught) {
@@ -155,7 +157,7 @@ export function AccountDetailPage() {
         queryClient.invalidateQueries({ queryKey: ['runs'] }),
         queryClient.invalidateQueries({ queryKey: ['points'] }),
       ])
-      toast.push('账号已删除', 'success')
+      toast.push(t('账号已删除'), 'success')
       navigate('/accounts', { replace: true })
     } catch (caught) {
       toast.push(getErrorMessage(caught), 'error')
@@ -168,7 +170,7 @@ export function AccountDetailPage() {
     return (
       <div className="page-stack">
         <Link to="/accounts" className="back-link">
-          <ArrowLeft size={15} aria-hidden="true" /> 账号列表
+          <ArrowLeft size={15} aria-hidden="true" /> {t('账号列表')}
         </Link>
         <div className="card">
           <LoadingBlock lines={6} />
@@ -181,7 +183,7 @@ export function AccountDetailPage() {
     return (
       <div className="page-stack">
         <Link to="/accounts" className="back-link">
-          <ArrowLeft size={15} aria-hidden="true" /> 账号列表
+          <ArrowLeft size={15} aria-hidden="true" /> {t('账号列表')}
         </Link>
         <ErrorState message={getErrorMessage(detailQuery.error)} onRetry={() => void detailQuery.refetch()} />
       </div>
@@ -199,7 +201,7 @@ export function AccountDetailPage() {
     <div className="page-stack">
       <div className="detail-topline">
         <Link to="/accounts" className="back-link">
-          <ArrowLeft size={15} aria-hidden="true" /> 账号列表
+          <ArrowLeft size={15} aria-hidden="true" /> {t('账号列表')}
         </Link>
         <span className="detail-id">ID · {account.id}</span>
       </div>
@@ -210,17 +212,25 @@ export function AccountDetailPage() {
           <div className="account-hero-copy">
             <div className="account-title-row">
               <h1>{account.name}</h1>
-              {account.enabled ? <SessionBadge state={account.sessionState} /> : <Pill tone="muted">已停用</Pill>}
+              {account.enabled ? (
+                <SessionBadge state={account.sessionState} />
+              ) : (
+                <Pill tone="muted">{t('已停用')}</Pill>
+              )}
             </div>
             <p className="account-hero-email">{account.email}</p>
             <div className="meta-pills">
-              <Pill tone="neutral">语言 {account.locale}</Pill>
-              <Pill tone="neutral">时区 {account.timezone}</Pill>
+              <Pill tone="neutral">{t('语言 {locale}', { locale: account.locale })}</Pill>
+              <Pill tone="neutral">{t('时区 {timezone}', { timezone: account.timezone })}</Pill>
               {account.hasPassword ? (
-                <Pill tone="neutral" icon={<KeyRound size={12} aria-hidden="true" />}>已保存密码</Pill>
+                <Pill tone="neutral" icon={<KeyRound size={12} aria-hidden="true" />}>
+                  {t('已保存密码')}
+                </Pill>
               ) : null}
               {account.hasTotp ? (
-                <Pill tone="neutral" icon={<KeyRound size={12} aria-hidden="true" />}>已保存 TOTP</Pill>
+                <Pill tone="neutral" icon={<KeyRound size={12} aria-hidden="true" />}>
+                  {t('已保存 TOTP')}
+                </Pill>
               ) : null}
             </div>
             {account.notes ? <p className="account-notes">{account.notes}</p> : null}
@@ -229,7 +239,7 @@ export function AccountDetailPage() {
         <div className="account-hero-actions">
           {connected && account.enabled ? (
             <Button variant="primary" icon={<Play size={15} aria-hidden="true" />} onClick={() => openRun([account.id])}>
-              立即运行
+              {t('立即运行')}
             </Button>
           ) : null}
           {!connected ? (
@@ -239,29 +249,35 @@ export function AccountDetailPage() {
               loading={connecting}
               onClick={() => void handleConnect()}
             >
-              连接账号
+              {t('连接账号')}
             </Button>
           ) : null}
           {connected ? (
             <Button variant="secondary" icon={<Link2 size={15} aria-hidden="true" />} loading={connecting} onClick={() => void handleConnect()}>
-              重新登录
+              {t('重新登录')}
             </Button>
           ) : null}
           <Button variant="secondary" icon={<Pencil size={15} aria-hidden="true" />} onClick={() => setEditOpen(true)}>
-            编辑账号
+            {t('编辑账号')}
           </Button>
         </div>
       </section>
 
       {liveDesktopUrl ? (
         <Callout tone="info" icon={<Monitor size={18} aria-hidden="true" />}>
-          <strong>登录在远程桌面中完成</strong>
+          <strong>{t('登录在远程桌面中完成')}</strong>
           <p>
-            {`点击「连接账号」后，Chromium 会在服务器上的虚拟桌面中打开${account.hasPassword ? '，并尝试用已保存的密码自动登录' : ''}，同时自动打开远程登录桌面（noVNC）。如出现验证码、二次验证或自动填写未成功，请在远程桌面里的 Chromium 窗口中手动完成。登录成功后本页会自动更新为「已连接」。登录窗口最长保留 10 分钟；如果浏览器拦截了弹窗，可点下方链接打开。`}
+            {account.hasPassword
+              ? t(
+                  '点击「连接账号」后，Chromium 会在服务器上的虚拟桌面中打开，并尝试用已保存的密码自动登录，同时自动打开远程登录桌面（noVNC）。如出现验证码、二次验证或自动填写未成功，请在远程桌面里的 Chromium 窗口中手动完成。登录成功后本页会自动更新为「已连接」。登录窗口最长保留 10 分钟；如果浏览器拦截了弹窗，可点下方链接打开。',
+                )
+              : t(
+                  '点击「连接账号」后，Chromium 会在服务器上的虚拟桌面中打开，同时自动打开远程登录桌面（noVNC）。如出现验证码、二次验证或自动填写未成功，请在远程桌面里的 Chromium 窗口中手动完成。登录成功后本页会自动更新为「已连接」。登录窗口最长保留 10 分钟；如果浏览器拦截了弹窗，可点下方链接打开。',
+                )}
           </p>
           <p>
             <a className="text-link" href={liveDesktopUrl} target="_blank" rel="noreferrer">
-              打开远程登录桌面 <ExternalLink size={13} aria-hidden="true" />
+              {t('打开远程登录桌面')} <ExternalLink size={13} aria-hidden="true" />
             </a>
           </p>
         </Callout>
@@ -269,43 +285,48 @@ export function AccountDetailPage() {
 
       {!account.enabled ? (
         <Callout tone="neutral">
-          <strong>这个账号已停用</strong>
-          <p>它不会参与计划调度或立即运行。到「编辑账号」里重新启用后，再连接并运行任务。</p>
+          <strong>{t('这个账号已停用')}</strong>
+          <p>{t('它不会参与计划调度或立即运行。到「编辑账号」里重新启用后，再连接并运行任务。')}</p>
         </Callout>
       ) : !connected ? (
         <Callout tone={account.sessionState === 'needs_human' ? 'warning' : 'neutral'}>
-          <strong>{account.sessionState === 'needs_human' ? '需要你处理后再继续' : '这个账号还没有连接'}</strong>
-          <p>{account.sessionMessage || '点击上方「连接账号」完成会话连接。连接成功后才可立即运行任务。'}</p>
+          <strong>
+            {account.sessionState === 'needs_human' ? t('需要你处理后再继续') : t('这个账号还没有连接')}
+          </strong>
+          <p>
+            {account.sessionMessage ||
+              t('点击上方「连接账号」完成会话连接。连接成功后才可立即运行任务。')}
+          </p>
         </Callout>
       ) : null}
 
-      <section className="detail-stats" aria-label="账号摘要">
+      <section className="detail-stats" aria-label={t('账号摘要')}>
         <div className="detail-stat card">
-          <span>可用积分</span>
+          <span>{t('可用积分')}</span>
           <strong>{formatNumber(account.points)}</strong>
-          <small>累计 {formatNumber(account.lifetimePoints)}</small>
+          <small>{t('累计 {points}', { points: formatNumber(account.lifetimePoints) })}</small>
         </div>
         <div className="detail-stat card">
-          <span>上次运行</span>
+          <span>{t('上次运行')}</span>
           <strong className="detail-stat-text">{formatRelative(account.lastRunAt)}</strong>
-          <small>{account.lastRunAt ? formatDateTime(account.lastRunAt) : '还没有运行记录'}</small>
+          <small>{account.lastRunAt ? formatDateTime(account.lastRunAt) : t('还没有运行记录')}</small>
         </div>
         <div className="detail-stat card">
-          <span>已启用任务</span>
+          <span>{t('已启用任务')}</span>
           <strong>{account.enabledTaskCount}<em> / {tasks.length}</em></strong>
-          <small>按账号时区计算每日完成</small>
+          <small>{t('按账号时区计算每日完成')}</small>
         </div>
       </section>
 
       <section className="card tasks-panel">
         <div className="card-head">
           <div>
-            <h2>任务设置</h2>
-            <p>每个任务都可以单独开关和配置；修改后下一轮运行生效。</p>
+            <h2>{t('任务设置')}</h2>
+            <p>{t('每个任务都可以单独开关和配置；修改后下一轮运行生效。')}</p>
           </div>
         </div>
         {!hasTasks ? (
-          <EmptyState title="任务目录还在加载" description="如果没有自动出现，请刷新页面。" />
+          <EmptyState title={t('任务目录还在加载')} description={t('如果没有自动出现，请刷新页面。')} />
         ) : (
           <div className="account-task-list">
             {tasks.map((setting) => {
@@ -315,9 +336,14 @@ export function AccountDetailPage() {
                   <div className="account-task-card is-unknown" key={setting.taskId}>
                     <div>
                       <strong>{setting.taskId}</strong>
-                      <p>这个任务在本次版本里没有注册，可能来自更高版本。已保留它的配置。</p>
+                      <p>{t('这个任务在本次版本里没有注册，可能来自更高版本。已保留它的配置。')}</p>
                     </div>
-                    <Switch label={`启用 ${setting.taskId}`} checked={setting.enabled} onChange={() => undefined} disabled />
+                    <Switch
+                      label={t('启用 {name}', { name: setting.taskId })}
+                      checked={setting.enabled}
+                      onChange={() => undefined}
+                      disabled
+                    />
                   </div>
                 )
               }
@@ -338,25 +364,25 @@ export function AccountDetailPage() {
       <section className="card">
         <div className="card-head">
           <div>
-            <h2>最近运行</h2>
-            <p>这个账号最近的运行记录</p>
+            <h2>{t('最近运行')}</h2>
+            <p>{t('这个账号最近的运行记录')}</p>
           </div>
           <Link to="/runs" className="text-link">
-            全部记录 <ArrowRight size={14} aria-hidden="true" />
+            {t('全部记录')} <ArrowRight size={14} aria-hidden="true" />
           </Link>
         </div>
         {recentRuns.length > 0 ? (
           <RunList runs={recentRuns} hideAccount />
         ) : (
-          <p className="muted-empty">这个账号还没有运行记录。</p>
+          <p className="muted-empty">{t('这个账号还没有运行记录。')}</p>
         )}
       </section>
 
       <section className="card danger-card">
         <div className="card-head">
           <div>
-            <h2>连接与数据</h2>
-            <p>断开只会重置当前会话，不会删除账号。删除账号会一并移除它的运行历史与积分快照。</p>
+            <h2>{t('连接与数据')}</h2>
+            <p>{t('断开只会重置当前会话，不会删除账号。删除账号会一并移除它的运行历史与积分快照。')}</p>
           </div>
         </div>
         <div className="danger-actions">
@@ -366,10 +392,10 @@ export function AccountDetailPage() {
             disabled={account.sessionState === 'unlinked'}
             onClick={() => setDisconnectOpen(true)}
           >
-            断开账号会话
+            {t('断开账号会话')}
           </Button>
           <Button variant="danger" icon={<Trash2 size={15} aria-hidden="true" />} onClick={() => setDeleteOpen(true)}>
-            删除账号
+            {t('删除账号')}
           </Button>
         </div>
       </section>
@@ -385,9 +411,11 @@ export function AccountDetailPage() {
         open={disconnectOpen}
         onClose={() => setDisconnectOpen(false)}
         onConfirm={() => void handleDisconnect()}
-        title="断开账号会话？"
-        description={`断开「${account.name}」后，它的状态会变为待登录，计划会跳过它，直到你重新连接。`}
-        confirmLabel="断开会话"
+        title={t('断开账号会话？')}
+        description={t('断开「{name}」后，它的状态会变为待登录，计划会跳过它，直到你重新连接。', {
+          name: account.name,
+        })}
+        confirmLabel={t('断开会话')}
         busy={disconnectBusy}
       />
 
@@ -395,9 +423,9 @@ export function AccountDetailPage() {
         open={deleteOpen}
         onClose={() => setDeleteOpen(false)}
         onConfirm={() => void handleDelete()}
-        title={`删除账号「${account.name}」？`}
-        description="这会删除这个账号的任务配置、运行历史、积分快照和浏览器 profile，且无法恢复。"
-        confirmLabel="删除账号"
+        title={t('删除账号「{name}」？', { name: account.name })}
+        description={t('这会删除这个账号的任务配置、运行历史、积分快照和浏览器 profile，且无法恢复。')}
+        confirmLabel={t('删除账号')}
         busy={deleteBusy}
       />
     </div>
@@ -417,6 +445,7 @@ function AccountTaskEditor({
 }) {
   const queryClient = useQueryClient()
   const toast = useToast()
+  const { t } = useI18n()
   const [enabled, setEnabled] = useState(setting.enabled)
   const [config, setConfig] = useState(setting.config)
   const [toggling, setToggling] = useState(false)
@@ -449,7 +478,7 @@ function AccountTaskEditor({
     try {
       await api.put(`/api/accounts/${accountId}/tasks/${meta.id}`, { enabled: next })
       await invalidate()
-      toast.push(next ? `已启用「${meta.name}」` : `已停用「${meta.name}」`, 'success')
+      toast.push(next ? t('已启用「{name}」', { name: meta.name }) : t('已停用「{name}」', { name: meta.name }), 'success')
     } catch (caught) {
       setEnabled(!next)
       toast.push(getErrorMessage(caught), 'error')
@@ -464,7 +493,7 @@ function AccountTaskEditor({
     try {
       await api.put(`/api/accounts/${accountId}/tasks/${meta.id}`, { config })
       await invalidate()
-      toast.push(`「${meta.name}」的配置已保存`, 'success')
+      toast.push(t('「{name}」的配置已保存', { name: meta.name }), 'success')
     } catch (caught) {
       toast.push(getErrorMessage(caught), 'error')
     } finally {
@@ -485,7 +514,9 @@ function AccountTaskEditor({
             <h3>{meta.name}</h3>
             <span className="task-category">{meta.category}</span>
             {meta.liveSupport !== 'full' ? (
-              <span className="task-live-note">{meta.liveSupport === 'partial' ? '部分支持' : '未适配'}</span>
+              <span className="task-live-note">
+                {meta.liveSupport === 'partial' ? t('部分支持') : t('未适配')}
+              </span>
             ) : null}
           </div>
           <p>{meta.short}</p>
@@ -494,7 +525,7 @@ function AccountTaskEditor({
           ) : null}
         </div>
         <Switch
-          label={`${enabled ? '停用' : '启用'} ${meta.name}`}
+          label={t('{action} {name}', { action: t(enabled ? '停用' : '启用'), name: meta.name })}
           checked={enabled}
           onChange={(next) => void handleToggle(next)}
           disabled={toggling}
@@ -562,7 +593,9 @@ function AccountTaskEditor({
           </div>
           <div className="config-save-row">
             <span className="muted-text">
-              {dirty ? '有尚未保存的修改' : `配置会在下一轮运行生效 · 完成日期按 ${accountTimezone} 计算`}
+              {dirty
+                ? t('有尚未保存的修改')
+                : t('配置会在下一轮运行生效 · 完成日期按 {timezone} 计算', { timezone: accountTimezone })}
             </span>
             <Button
               size="sm"
@@ -572,7 +605,7 @@ function AccountTaskEditor({
               loading={saving}
               onClick={() => void handleSave()}
             >
-              保存配置
+              {t('保存配置')}
             </Button>
           </div>
         </div>

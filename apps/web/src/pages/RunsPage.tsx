@@ -7,6 +7,7 @@ import { useRunDialog } from '../components/RunDialog'
 import { Button, EmptyState, ErrorState, LoadingBlock, PageHeader, Select } from '../components/ui'
 import { api, getErrorMessage } from '../lib/api'
 import { cn } from '../lib/cn'
+import { useI18n } from '../i18n'
 
 type FilterKey = 'all' | 'active' | 'needs_human' | 'failed' | 'done' | 'cancelled'
 
@@ -20,6 +21,7 @@ const filters: { key: FilterKey; label: string; match: (status: RunStatus) => bo
 ]
 
 export function RunsPage() {
+  const { t } = useI18n()
   const { openRun } = useRunDialog()
   const [filter, setFilter] = useState<FilterKey>('all')
   const [accountFilter, setAccountFilter] = useState('all')
@@ -56,12 +58,14 @@ export function RunsPage() {
 
   const header = (
     <PageHeader
-      eyebrow="运行记录"
-      title="每一次运行，都有迹可循"
-      description="查看每个账号的步骤、日志、耗时与结果。进行中的运行会自动刷新，点开后可以看实时日志。"
+      eyebrow={t('运行记录')}
+      title={t('每一次运行，都有迹可循')}
+      description={t(
+        '查看每个账号的步骤、日志、耗时与结果。进行中的运行会自动刷新，点开后可以看实时日志。',
+      )}
       actions={
         <Button variant="primary" icon={<Play size={15} aria-hidden="true" />} onClick={() => openRun()}>
-          立即运行
+          {t('立即运行')}
         </Button>
       }
     />
@@ -95,11 +99,11 @@ export function RunsPage() {
         <div className="card">
           <EmptyState
             icon={<History size={26} aria-hidden="true" />}
-            title="还没有运行记录"
-            description="连接账号后点「立即运行」，这里会显示每一步的执行结果、日志和耗时。"
+            title={t('还没有运行记录')}
+            description={t('连接账号后点「立即运行」，这里会显示每一步的执行结果、日志和耗时。')}
             action={
               <Button variant="primary" icon={<Play size={15} aria-hidden="true" />} onClick={() => openRun()}>
-                立即运行
+                {t('立即运行')}
               </Button>
             }
           />
@@ -107,7 +111,7 @@ export function RunsPage() {
       ) : (
         <>
           <div className="runs-toolbar">
-            <div className="filter-chips" role="group" aria-label="按运行状态筛选">
+            <div className="filter-chips" role="group" aria-label={t('按运行状态筛选')}>
               {filters.map((item) => (
                 <button
                   key={item.key}
@@ -116,14 +120,14 @@ export function RunsPage() {
                   aria-pressed={filter === item.key}
                   onClick={() => setFilter(item.key)}
                 >
-                  {item.label}
+                  {t(item.label)}
                   <span>{countFor(item.key)}</span>
                 </button>
               ))}
             </div>
             <div className="runs-account-filter">
               <label className="sr-only" htmlFor="runs-account-filter">
-                按账号筛选
+                {t('按账号筛选')}
               </label>
               <Select
                 id="runs-account-filter"
@@ -131,7 +135,7 @@ export function RunsPage() {
                 onChange={(event) => setAccountFilter(event.target.value)}
                 className="filter-select"
               >
-                <option value="all">全部账号</option>
+                <option value="all">{t('全部账号')}</option>
                 {accounts.map((account) => (
                   <option key={account.id} value={account.id}>
                     {account.name}
@@ -144,7 +148,7 @@ export function RunsPage() {
           <div className="card runs-card">
             {filtered.length === 0 ? (
               <div className="table-empty">
-                <p>没有匹配当前筛选条件的运行。</p>
+                <p>{t('没有匹配当前筛选条件的运行。')}</p>
                 {hasActiveFilter ? (
                   <button
                     type="button"
@@ -154,7 +158,7 @@ export function RunsPage() {
                       setAccountFilter('all')
                     }}
                   >
-                    清除筛选条件
+                    {t('清除筛选条件')}
                   </button>
                 ) : null}
               </div>
@@ -163,7 +167,9 @@ export function RunsPage() {
             )}
           </div>
           <p className="page-note">
-            运行按创建时间从新到旧排列。取消、重试与实时日志都在运行详情页；同一账号同一时间只会有一轮任务在排队或运行。
+            {t(
+              '运行按创建时间从新到旧排列。取消、重试与实时日志都在运行详情页；同一账号同一时间只会有一轮任务在排队或运行。',
+            )}
           </p>
         </>
       )}

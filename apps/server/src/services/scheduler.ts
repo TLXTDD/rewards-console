@@ -6,6 +6,7 @@ import type {
   ScheduleUpdateInput,
 } from '@rewards-console/contracts'
 import { Cron } from 'croner'
+import { serverT } from '../i18n'
 import type { Db } from '../db/database'
 import { parseJson } from '../db/database'
 import { AppError, badRequest, errorMessage, notFound } from '../lib/errors'
@@ -63,15 +64,21 @@ function nextRunOf(cronExpr: string, timezone: string): Date | null {
 
 export function validateCronExpression(cronExpr: string, timezone: string): void {
   if (!isValidTimezone(timezone)) {
-    throw badRequest('INVALID_TIMEZONE', '请输入合法的 IANA 时区，例如 Asia/Shanghai')
+    throw badRequest(
+      'INVALID_TIMEZONE',
+      serverT('请输入合法的 IANA 时区，例如 Asia/Shanghai', 'Enter a valid IANA time zone, e.g. Asia/Shanghai'),
+    )
   }
   try {
     const job = new Cron(cronExpr, { timezone, paused: true })
     const next = job.nextRun()
     job.stop()
-    if (!next) throw new Error('没有下一次触发时间')
+    if (!next) throw new Error(serverT('没有下一次触发时间', 'No next run time'))
   } catch (error) {
-    throw badRequest('INVALID_CRON', `cron 表达式不合法：${errorMessage(error)}`)
+    throw badRequest(
+      'INVALID_CRON',
+      serverT(`cron 表达式不合法：${errorMessage(error)}`, `Invalid cron expression: ${errorMessage(error)}`),
+    )
   }
 }
 
@@ -121,7 +128,7 @@ export class ScheduleService {
 
   private getRow(id: string): ScheduleRow {
     const row = this.deps.db.prepare('SELECT * FROM schedules WHERE id = ?').get(id) as ScheduleRow | undefined
-    if (!row) throw notFound('计划不存在')
+    if (!row) throw notFound(serverT('计划不存在', 'Schedule not found'))
     return row
   }
 
@@ -226,12 +233,16 @@ export class ScheduleService {
     if (row.accountIds && row.accountIds.length > 0) {
       const known = new Set(this.deps.accounts.listRows().map((account) => account.id))
       for (const accountId of row.accountIds) {
-        if (!known.has(accountId)) throw badRequest('UNKNOWN_ACCOUNT', '计划中包含了不存在的账号')
+        if (!known.has(accountId)) {
+          throw badRequest('UNKNOWN_ACCOUNT', serverT('计划中包含了不存在的账号', 'Schedule contains an account that does not exist'))
+        }
       }
     }
     if (row.taskIds && row.taskIds.length > 0) {
       for (const taskId of row.taskIds) {
-        if (!KNOWN_TASK_IDS.has(taskId)) throw badRequest('UNKNOWN_TASK', `未知任务：${taskId}`)
+        if (!KNOWN_TASK_IDS.has(taskId)) {
+          throw badRequest('UNKNOWN_TASK', serverT(`未知任务：${taskId}`, `Unknown task: ${taskId}`))
+        }
       }
     }
   }
@@ -305,7 +316,9 @@ export class ScheduleService {
     // 编辑计划会让当前随机窗口内尚未触发的账号失效，避免用旧安排继续跑新计划。
     const affectedBatches = this.cancelPending(
       id,
-      next.enabled ? '计划已修改，本次未执行的账号已取消' : '计划已停用，本次未执行的账号已取消',
+      next.enabled
+        ? serverT('计划已修改，本次未执行的账号已取消', 'Schedule was modified; accounts not yet run were cancelled')
+        : serverT('计划已停用，本次未执行的账号已取消', 'Schedule was disabled; accounts not yet run were cancelled'),
     )
     this.deps.db
       .prepare(
@@ -514,18 +527,18 @@ export class ScheduleService {
           | ScheduleRow
           | undefined
         if (!row || row.enabled !== 1) {
-          markStopped('cancelled', '计划已停用或删除，本次未执行')
+          markStopped('cancelled', serverT('计划已停用或删除，本次未执行', 'Schedule was disabled or deleted; not executed this time'))
           continue
         }
         const account = this.deps.db.prepare('SELECT * FROM accounts WHERE id = ?').get(pending.account_id) as
           | AccountRow
           | undefined
         if (!account || account.enabled !== 1) {
-          markStopped('skipped', '账号已停用或删除，已跳过')
+          markStopped('skipped', serverT('账号已停用或删除，已跳过', 'Account was disabled or deleted; skipped'))
           continue
         }
         if (account.session_state !== 'connected') {
-          markStopped('skipped', '账号当前未连接，已跳过')
+          markStopped('skipped', serverT('账号当前未连接，已跳过', 'Account is not connected; skipped'))
           continue
         }
         const selectedTaskIds = parseJson<string[]>(row.task_ids_json, [])
@@ -533,11 +546,11 @@ export class ScheduleService {
         try {
           taskIds = selectedTaskIds.length > 0 ? assertKnownTaskIds(selectedTaskIds) : getEnabledTaskIds(this.deps.db, account.id)
         } catch {
-          markStopped('skipped', '任务配置无效，已跳过')
+          markStopped('skipped', serverT('任务配置无效，已跳过', 'Invalid task configuration; skipped'))
           continue
         }
         if (taskIds.length === 0) {
-          markStopped('skipped', '账号没有启用任务，已跳过')
+          markStopped('skipped', serverT('账号没有启用任务，已跳过', 'Account has no enabled tasks; skipped'))
           continue
         }
         try {
@@ -555,7 +568,10 @@ export class ScheduleService {
             .run(run.id, updatedAt, pending.id)
           console.info(`[调度器] 错峰触发 ${row.id}：账号 ${account.name} → 运行 ${run.id}`)
         } catch (error) {
-          const reason = error instanceof AppError ? error.message : `排队失败：${errorMessage(error)}`
+          const reason =
+            error instanceof AppError
+              ? error.message
+              : serverT(`排队失败：${errorMessage(error)}`, `Failed to enqueue: ${errorMessage(error)}`)
           markStopped('skipped', reason)
           console.warn(`[调度器] 错峰触发 ${row.id} 账号 ${account.name} 失败：${errorMessage(error)}`)
         }

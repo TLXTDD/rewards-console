@@ -6,6 +6,7 @@ import {
   type SessionState,
   type StepStatus,
 } from '@rewards-console/contracts'
+import { useI18n } from '../i18n'
 import { cn } from '../lib/cn'
 import {
   avatarTone,
@@ -39,39 +40,44 @@ export function Avatar({
 }
 
 export function RunStatusBadge({ status }: { status: RunStatus }) {
+  const { t } = useI18n()
   const tone = runTone[status] as PillTone
   return (
     <Pill tone={tone} className="status-pill">
       <span className={cn('status-dot', status === 'running' && 'is-pulsing')} aria-hidden="true" />
-      {runStatusLabels[status]}
+      {t(runStatusLabels[status])}
     </Pill>
   )
 }
 
 export function SessionBadge({ state }: { state: SessionState }) {
+  const { t } = useI18n()
   const tone = sessionTone[state] as PillTone
   return (
     <Pill tone={tone} className="status-pill">
       <span className={cn('status-dot', state === 'connected' && 'is-on')} aria-hidden="true" />
-      {sessionStateLabels[state]}
+      {t(sessionStateLabels[state])}
     </Pill>
   )
 }
 
 export function StepStatusBadge({ status }: { status: StepStatus }) {
+  const { t } = useI18n()
   const tone = stepTone[status] as PillTone
   return (
     <Pill tone={tone} className="status-pill step-pill">
       <span className={cn('status-dot', status === 'running' && 'is-pulsing')} aria-hidden="true" />
-      {stepStatusLabels[status]}
+      {t(stepStatusLabels[status])}
     </Pill>
   )
 }
 
 export function TriggerBadge({ trigger }: { trigger: string }) {
+  const { t } = useI18n()
+  const label = triggerLabels[trigger]
   return (
     <Pill tone={(triggerTone[trigger] ?? 'neutral') as PillTone} className="trigger-pill">
-      {triggerLabels[trigger] ?? trigger}
+      {label ? t(label) : trigger}
     </Pill>
   )
 }

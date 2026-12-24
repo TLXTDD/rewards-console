@@ -1,4 +1,5 @@
 import type { AccountTaskSetting, TaskCatalogItem, TaskConfig } from '@rewards-console/contracts'
+import { serverT } from '../i18n'
 import type { Db } from '../db/database'
 import { parseJson } from '../db/database'
 import { badRequest, notFound } from '../lib/errors'
@@ -71,7 +72,7 @@ export function updateAccountTask(
   input: { enabled?: boolean; config?: Record<string, unknown> },
 ): AccountTaskSetting {
   const account = db.prepare('SELECT id FROM accounts WHERE id = ?').get(accountId)
-  if (!account) throw notFound('账号不存在或已被删除')
+  if (!account) throw notFound(serverT('账号不存在或已被删除', 'Account does not exist or has been deleted'))
   const meta = getTaskMeta(taskId)
   const existing = db
     .prepare('SELECT * FROM account_tasks WHERE account_id = ? AND task_id = ?')
@@ -107,7 +108,9 @@ export function getEnabledTaskIds(db: Db, accountId: string): string[] {
 export function assertKnownTaskIds(taskIds: string[]): string[] {
   const known = new Set(listTaskMeta().map((task) => task.id))
   for (const taskId of taskIds) {
-    if (!known.has(taskId)) throw badRequest('UNKNOWN_TASK', `未知任务：${taskId}`)
+    if (!known.has(taskId)) {
+      throw badRequest('UNKNOWN_TASK', serverT(`未知任务：${taskId}`, `Unknown task: ${taskId}`))
+    }
   }
       // 保持任务目录顺序，并去除重复项。
   const wanted = new Set(taskIds)

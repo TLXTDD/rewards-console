@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import type { AccountDto, RunBatchResult, RunDto, TaskCatalogItem } from '@rewards-console/contracts'
 import { Play, RotateCcw } from 'lucide-react'
 import { api, getErrorMessage } from '../lib/api'
+import { useI18n } from '../i18n'
 import { Button, Callout, Field, Modal, Spinner } from './ui'
 import { Avatar, SessionBadge } from './status'
 import { TaskGlyph } from './taskVisuals'
@@ -16,8 +17,9 @@ interface RunDialogContextValue {
 const RunDialogContext = createContext<RunDialogContextValue | null>(null)
 
 export function useRunDialog(): RunDialogContextValue {
+  const { t } = useI18n()
   const context = useContext(RunDialogContext)
-  if (!context) throw new Error('useRunDialog 必须在 RunDialogProvider 内部使用')
+  if (!context) throw new Error(t('useRunDialog 必须在 RunDialogProvider 内部使用'))
   return context
 }
 
@@ -65,6 +67,7 @@ function RunDialog({
   const toast = useToast()
   const formId = useId()
   const initialized = useRef(false)
+  const { t } = useI18n()
 
   const accountsQuery = useQuery({
     queryKey: ['accounts'],
@@ -145,7 +148,7 @@ function RunDialog({
     event.preventDefault()
     if (busy) return
     if (selectedAccountIds.length === 0) {
-      setError('请至少选择一个已连接的账号。')
+      setError(t('请至少选择一个已连接的账号。'))
       return
     }
     setBusy(true)
@@ -166,7 +169,7 @@ function RunDialog({
       } catch (caught) {
         failed.push({
           accountId,
-          name: account?.name ?? '未知账号',
+          name: account?.name ?? t('未知账号'),
           message: getErrorMessage(caught),
         })
       }
@@ -181,7 +184,7 @@ function RunDialog({
         for (const failure of result.failures) {
           failed.push({
             accountId: failure.accountId,
-            name: accounts.find((candidate) => candidate.id === failure.accountId)?.name ?? '未知账号',
+            name: accounts.find((candidate) => candidate.id === failure.accountId)?.name ?? t('未知账号'),
             message: failure.message,
           })
         }
@@ -189,7 +192,7 @@ function RunDialog({
         for (const accountId of selectedAccountIds) {
           failed.push({
             accountId,
-            name: accounts.find((candidate) => candidate.id === accountId)?.name ?? '未知账号',
+            name: accounts.find((candidate) => candidate.id === accountId)?.name ?? t('未知账号'),
             message: getErrorMessage(caught),
           })
         }
@@ -205,15 +208,15 @@ function RunDialog({
     setQueuedCount(queued.length)
     setFailures(failed)
     if (failed.length > 0 && queued.length === 0) {
-      setError('没有账号提交成功，请查看下面的原因。')
+      setError(t('没有账号提交成功，请查看下面的原因。'))
     }
     if (failed.length === 0) {
       toast.push(
         queued.length > 1
-          ? `已提交 ${queued.length} 个账号，全部结束后会合并发送一条通知`
+          ? t('已提交 {count} 个账号，全部结束后会合并发送一条通知', { count: queued.length })
           : queued.length > 0
-            ? '已提交 1 个运行'
-            : '没有提交运行',
+            ? t('已提交 1 个运行')
+            : t('没有提交运行'),
         'success',
       )
       onClose()
@@ -230,15 +233,15 @@ function RunDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title="立即运行"
-      description="选择一个或多个账号，马上开始一轮任务。每次运行都会写入历史记录。"
+      title={t('立即运行')}
+      description={t('选择一个或多个账号，马上开始一轮任务。每次运行都会写入历史记录。')}
       size="lg"
       dismissible={!busy}
       footer={
         queuedCount !== null && queuedCount > 0 && failures.length > 0 ? (
           <>
             <Button onClick={onClose} disabled={busy}>
-              关闭
+              {t('关闭')}
             </Button>
             <Button
               type="submit"
@@ -248,13 +251,13 @@ function RunDialog({
               loading={busy}
               disabled={loading || selectedAccountIds.length === 0}
             >
-              重新运行 {selectedAccountIds.length} 个账号
+              {t('重新运行 {count} 个账号', { count: selectedAccountIds.length })}
             </Button>
           </>
         ) : (
           <>
             <Button onClick={onClose} disabled={busy}>
-              取消
+              {t('取消')}
             </Button>
             <Button
               type="submit"
@@ -264,7 +267,9 @@ function RunDialog({
               loading={busy}
               disabled={loading || selectedAccountIds.length === 0}
             >
-              运行 {selectedAccountIds.length > 0 ? `${selectedAccountIds.length} 个账号` : ''}
+              {selectedAccountIds.length > 0
+                ? t('运行 {count} 个账号', { count: selectedAccountIds.length })
+                : t('运行')}
             </Button>
           </>
         )
@@ -273,28 +278,30 @@ function RunDialog({
       {loading ? (
         <div className="dialog-loading">
           <Spinner size={20} />
-          <span>正在读取账号与任务…</span>
+          <span>{t('正在读取账号与任务…')}</span>
         </div>
       ) : queryError ? (
         <Callout tone="danger">
-          <strong>无法准备运行</strong>
+          <strong>{t('无法准备运行')}</strong>
           <p>{getErrorMessage(queryError)}</p>
         </Callout>
       ) : (
         <form id={formId} className="form-stack" onSubmit={handleSubmit}>
           {error ? (
             <Callout tone="danger">
-              <strong>没有提交成功</strong>
+              <strong>{t('没有提交成功')}</strong>
               <p>{error}</p>
             </Callout>
           ) : null}
           {queuedCount !== null && queuedCount > 0 ? (
             <Callout tone="success">
-              <strong>已提交 {queuedCount} 个运行</strong>
+              <strong>{t('已提交 {count} 个运行', { count: queuedCount })}</strong>
               <p>
                 {failures.length > 0
-                  ? `其余 ${failures.length} 个账号没有提交成功，已在下方列出。可以选择「重新运行」再试一次。`
-                  : '这次提交的账号都已进入队列。'}
+                  ? t('其余 {count} 个账号没有提交成功，已在下方列出。可以选择「重新运行」再试一次。', {
+                      count: failures.length,
+                    })
+                  : t('这次提交的账号都已进入队列。')}
               </p>
             </Callout>
           ) : null}
@@ -312,8 +319,8 @@ function RunDialog({
           <div className="dialog-section">
             <div className="section-line">
               <div>
-                <h3>选择账号</h3>
-                <p>仅已连接的账号可以立即运行；待登录或需人工处理的账号请先到账号页处理。</p>
+                <h3>{t('选择账号')}</h3>
+                <p>{t('仅已连接的账号可以立即运行；待登录或需人工处理的账号请先到账号页处理。')}</p>
               </div>
               {connectedAccounts.length > 0 ? (
                 <button
@@ -321,25 +328,25 @@ function RunDialog({
                   className="text-link"
                   onClick={() => setSelectedAccounts(new Set(connectedAccounts.map((account) => account.id)))}
                 >
-                  全选已连接
+                  {t('全选已连接')}
                 </button>
               ) : null}
             </div>
             {accounts.length === 0 ? (
               <Callout tone="warning">
                 <p>
-                  还没有账号。<Link to="/accounts" onClick={onClose} className="inline-link">去添加账号</Link>
+                  {t('还没有账号。')}<Link to="/accounts" onClick={onClose} className="inline-link">{t('去添加账号')}</Link>
                 </p>
               </Callout>
             ) : connectedAccounts.length === 0 ? (
               <Callout tone="warning">
                 <p>
-                  还没有已连接的账号。<Link to="/accounts" onClick={onClose} className="inline-link">去账号页完成连接</Link>
+                  {t('还没有已连接的账号。')}<Link to="/accounts" onClick={onClose} className="inline-link">{t('去账号页完成连接')}</Link>
                 </p>
               </Callout>
             ) : null}
             {accounts.length > 0 ? (
-              <div className="check-list" role="group" aria-label="选择要运行的账号">
+              <div className="check-list" role="group" aria-label={t('选择要运行的账号')}>
                 {accounts.map((account) => {
                   const connected = account.sessionState === 'connected'
                   return (
@@ -354,7 +361,7 @@ function RunDialog({
                       <Avatar name={account.name} size="sm" />
                       <span className="check-card-copy">
                         <strong>{account.name}</strong>
-                        <small>{account.email} · {account.enabledTaskCount} 个任务已启用</small>
+                        <small>{account.email} · {t('{count} 个任务已启用', { count: account.enabledTaskCount })}</small>
                       </span>
                       <SessionBadge state={account.sessionState} />
                     </label>
@@ -367,8 +374,8 @@ function RunDialog({
           <div className="dialog-section">
             <div className="section-line">
               <div>
-                <h3>指定任务（可选）</h3>
-                <p>不勾选时，每个账号会执行自己启用的任务；勾选后，选中账号都执行这些任务。</p>
+                <h3>{t('指定任务（可选）')}</h3>
+                <p>{t('不勾选时，每个账号会执行自己启用的任务；勾选后，选中账号都执行这些任务。')}</p>
               </div>
             </div>
             <div className="task-choice-grid">
@@ -397,7 +404,7 @@ function RunDialog({
                 className="text-link"
                 onClick={() => setSelectedTasks(new Set())}
               >
-                <RotateCcw size={13} aria-hidden="true" /> 改回使用账号各自启用的任务
+                <RotateCcw size={13} aria-hidden="true" /> {t('改回使用账号各自启用的任务')}
               </button>
             ) : null}
           </div>

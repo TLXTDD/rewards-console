@@ -25,10 +25,12 @@ import {
   reserveRemoteDesktopWindow,
   revealRemoteDesktopWindow,
 } from '../lib/remote-desktop'
+import { useI18n } from '../i18n'
 
 export function AccountsPage() {
   const queryClient = useQueryClient()
   const toast = useToast()
+  const { t } = useI18n()
   const { openRun } = useRunDialog()
   const [query, setQuery] = useState('')
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -76,12 +78,12 @@ export function AccountsPage() {
         const opened = revealRemoteDesktopWindow(desktopWindow)
         toast.push(
           opened
-            ? response.message ?? '登录窗口已打开，已自动打开远程登录桌面。'
-            : '登录窗口已打开，但浏览器拦截了远程桌面弹窗。请点击页面上的「打开远程登录桌面」。',
+            ? response.message ?? t('登录窗口已打开，已自动打开远程登录桌面。')
+            : t('登录窗口已打开，但浏览器拦截了远程桌面弹窗。请点击页面上的「打开远程登录桌面」。'),
           opened ? 'success' : 'info',
         )
       } else {
-        toast.push(response.message ?? '连接请求已发送', 'success')
+        toast.push(response.message ?? t('连接请求已发送'), 'success')
       }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['accounts'] }),
@@ -98,12 +100,14 @@ export function AccountsPage() {
 
   const header = (
     <PageHeader
-      eyebrow="账号"
-      title="你的 Rewards 账号"
-      description="每个账号有独立的会话与任务配置。连接状态会实时显示，账号资料和凭证只保存在当前服务的数据目录。"
+      eyebrow={t('账号')}
+      title={t('你的 Rewards 账号')}
+      description={t(
+        '每个账号有独立的会话与任务配置。连接状态会实时显示，账号资料和凭证只保存在当前服务的数据目录。',
+      )}
       actions={
         <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={openCreate}>
-          添加账号
+          {t('添加账号')}
         </Button>
       }
     />
@@ -136,11 +140,11 @@ export function AccountsPage() {
         <div className="card">
           <EmptyState
             icon={<Users size={26} aria-hidden="true" />}
-            title="还没有账号"
-            description="添加一个 Microsoft Rewards 账号后，可以为它连接会话、启用任务并安排计划。"
+            title={t('还没有账号')}
+            description={t('添加一个 Microsoft Rewards 账号后，可以为它连接会话、启用任务并安排计划。')}
             action={
               <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={openCreate}>
-                添加第一个账号
+                {t('添加第一个账号')}
               </Button>
             }
           />
@@ -160,13 +164,15 @@ export function AccountsPage() {
       {header}
       {liveDesktopUrl ? (
         <Callout tone="info" icon={<Monitor size={18} aria-hidden="true" />}>
-          <strong>登录在远程桌面中完成</strong>
+          <strong>{t('登录在远程桌面中完成')}</strong>
           <p>
-            {`点击账号旁的「连接」后，Chromium 会在服务器上的虚拟桌面中打开，并自动打开远程登录桌面（noVNC）；保存了密码的账号会自动尝试登录。如出现验证码、二次验证或自动填写未成功，请在远程桌面里的 Chromium 窗口中手动完成。登录成功后账号会自动变为「已连接」；如果浏览器拦截了弹窗，可点下方链接打开。`}
+            {t(
+              '点击账号旁的「连接」后，Chromium 会在服务器上的虚拟桌面中打开，并自动打开远程登录桌面（noVNC）；保存了密码的账号会自动尝试登录。如出现验证码、二次验证或自动填写未成功，请在远程桌面里的 Chromium 窗口中手动完成。登录成功后账号会自动变为「已连接」；如果浏览器拦截了弹窗，可点下方链接打开。',
+            )}
           </p>
           <p>
             <a className="text-link" href={liveDesktopUrl} target="_blank" rel="noreferrer">
-              打开远程登录桌面 <ExternalLink size={13} aria-hidden="true" />
+              {t('打开远程登录桌面')} <ExternalLink size={13} aria-hidden="true" />
             </a>
           </p>
         </Callout>
@@ -175,32 +181,33 @@ export function AccountsPage() {
         <div className="list-toolbar">
           <label className="search-field">
             <Search size={16} aria-hidden="true" />
-            <span className="sr-only">搜索账号</span>
+            <span className="sr-only">{t('搜索账号')}</span>
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="搜索名称或邮箱…"
+              placeholder={t('搜索名称或邮箱…')}
               type="search"
             />
           </label>
           <span className="muted-text">
-            共 {accounts.length} 个账号{query.trim() ? `，匹配 ${filteredAccounts.length} 个` : ''}
+            {t('共 {count} 个账号', { count: accounts.length })}
+            {query.trim() ? t('，匹配 {count} 个', { count: filteredAccounts.length }) : ''}
           </span>
         </div>
 
-        <div className="account-table" role="list" aria-label="账号列表">
+        <div className="account-table" role="list" aria-label={t('账号列表')}>
           <div className="account-table-head" aria-hidden="true">
-            <span>账号</span>
-            <span>状态</span>
-            <span>积分</span>
-            <span>上次运行</span>
-            <span>操作</span>
+            <span>{t('账号')}</span>
+            <span>{t('状态')}</span>
+            <span>{t('积分')}</span>
+            <span>{t('上次运行')}</span>
+            <span>{t('操作')}</span>
           </div>
           {filteredAccounts.length === 0 ? (
             <div className="table-empty">
-              <p>没有匹配「{query.trim()}」的账号。</p>
+              <p>{t('没有匹配「{query}」的账号。', { query: query.trim() })}</p>
               <button type="button" className="text-link" onClick={() => setQuery('')}>
-                清空搜索
+                {t('清空搜索')}
               </button>
             </div>
           ) : (
@@ -217,21 +224,25 @@ export function AccountsPage() {
                       <span className="account-email">{account.email}</span>
                     </div>
                   </div>
-                  <div className="account-cell-status" data-label="状态">
-                    {account.enabled ? <SessionBadge state={account.sessionState} /> : <Pill tone="muted">已停用</Pill>}
-                    {account.enabled && account.sessionState === 'connected' ? (
-                      <small>{account.enabledTaskCount} 个任务已启用</small>
-                    ) : account.enabled ? (
-                      <small>{account.sessionMessage || '请先连接账号'}</small>
+                  <div className="account-cell-status" data-label={t('状态')}>
+                    {account.enabled ? (
+                      <SessionBadge state={account.sessionState} />
                     ) : (
-                      <small>不会参与运行</small>
+                      <Pill tone="muted">{t('已停用')}</Pill>
+                    )}
+                    {account.enabled && account.sessionState === 'connected' ? (
+                      <small>{t('{count} 个任务已启用', { count: account.enabledTaskCount })}</small>
+                    ) : account.enabled ? (
+                      <small>{account.sessionMessage || t('请先连接账号')}</small>
+                    ) : (
+                      <small>{t('不会参与运行')}</small>
                     )}
                   </div>
-                  <div className="account-cell-points" data-label="积分">
+                  <div className="account-cell-points" data-label={t('积分')}>
                     <strong>{formatNumber(account.points)}</strong>
-                    <small>可用</small>
+                    <small>{t('可用')}</small>
                   </div>
-                  <div className="account-cell-last" data-label="上次运行">
+                  <div className="account-cell-last" data-label={t('上次运行：')}>
                     <span>{formatRelative(account.lastRunAt)}</span>
                   </div>
                   <div className="account-cell-actions">
@@ -242,7 +253,7 @@ export function AccountsPage() {
                         icon={<Play size={14} aria-hidden="true" />}
                         onClick={() => openRun([account.id])}
                       >
-                        运行
+                        {t('运行')}
                       </Button>
                     ) : account.enabled ? (
                       <Button
@@ -252,17 +263,17 @@ export function AccountsPage() {
                         loading={connectingId === account.id}
                         onClick={() => void handleConnect(account)}
                       >
-                        连接
+                        {t('连接')}
                       </Button>
                     ) : null}
-                    <IconButton label={`编辑 ${account.name}`} onClick={() => openEdit(account)}>
+                    <IconButton label={t('编辑 {name}', { name: account.name })} onClick={() => openEdit(account)}>
                       <Pencil size={16} aria-hidden="true" />
                     </IconButton>
                     <Link
                       to={`/accounts/${account.id}`}
                       className="icon-btn icon-btn-ghost icon-btn-md"
-                      aria-label={`查看 ${account.name} 详情`}
-                      title="查看账号详情"
+                      aria-label={t('查看 {name} 详情', { name: account.name })}
+                      title={t('查看账号详情')}
                     >
                       <ChevronRight size={17} aria-hidden="true" />
                     </Link>

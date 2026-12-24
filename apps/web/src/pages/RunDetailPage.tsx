@@ -39,8 +39,10 @@ import {
   stepStatusLabels,
   triggerLabels,
 } from '../lib/format'
+import { useI18n, type TranslationVars } from '../i18n'
 
 type StreamState = 'connecting' | 'live' | 'reconnecting' | 'closed'
+type Translate = (source: string, vars?: TranslationVars) => string
 
 interface RunResultView {
   tone: 'success' | 'warning' | 'danger' | 'neutral' | 'info'
@@ -50,42 +52,50 @@ interface RunResultView {
   showAccountLink?: boolean
 }
 
-function describeRunResult(run: RunDto): RunResultView {
+function describeRunResult(run: RunDto, t: Translate): RunResultView {
   switch (run.status) {
     case 'queued':
-      return { tone: 'info', title: '排队中', description: '等待前面的运行结束，轮到这个账号时就会自动开始。' }
+      return {
+        tone: 'info',
+        title: t('排队中'),
+        description: t('等待前面的运行结束，轮到这个账号时就会自动开始。'),
+      }
     case 'running':
-      return { tone: 'info', title: '正在运行', description: '每一步的结果会实时出现在下面的时间线与日志里。' }
+      return {
+        tone: 'info',
+        title: t('正在运行'),
+        description: t('每一步的结果会实时出现在下面的时间线与日志里。'),
+      }
     case 'succeeded':
-      return { tone: 'success', title: '已完成', description: run.summary ?? '这轮任务全部完成。' }
+      return { tone: 'success', title: t('已完成'), description: run.summary ?? t('这轮任务全部完成。') }
     case 'partial':
       return {
         tone: 'warning',
-        title: '部分完成',
-        description: run.summary ?? '这轮有任务成功，也有任务没有完成。',
+        title: t('部分完成'),
+        description: run.summary ?? t('这轮有任务成功，也有任务没有完成。'),
       }
     case 'failed':
       return {
         tone: 'danger',
-        title: '运行失败',
-        description: run.summary ?? '这轮任务没有完成。',
+        title: t('运行失败'),
+        description: run.summary ?? t('这轮任务没有完成。'),
         error: run.error,
       }
     case 'needs_human':
       return {
         tone: 'warning',
-        title: '需要你处理后继续',
-        description: run.needsHumanReason ?? run.summary ?? '账号需要人工处理后再继续。',
+        title: t('需要你处理后继续'),
+        description: run.needsHumanReason ?? run.summary ?? t('账号需要人工处理后再继续。'),
         error: run.error,
         showAccountLink: true,
       }
     case 'cancelled':
-      return { tone: 'neutral', title: '运行已取消', description: run.summary ?? '这轮运行被取消了。' }
+      return { tone: 'neutral', title: t('运行已取消'), description: run.summary ?? t('这轮运行被取消了。') }
     case 'interrupted':
       return {
         tone: 'danger',
-        title: '运行被中断',
-        description: run.summary ?? '服务在运行过程中重启了。',
+        title: t('运行被中断'),
+        description: run.summary ?? t('服务在运行过程中重启了。'),
         error: run.error,
       }
     default:
@@ -93,11 +103,11 @@ function describeRunResult(run: RunDto): RunResultView {
   }
 }
 
-function streamLabel(state: StreamState, terminal: boolean): string {
-  if (terminal) return '日志已结束'
-  if (state === 'live') return '实时连接'
-  if (state === 'reconnecting') return '连接中断，正在重试'
-  return '正在连接…'
+function streamLabel(state: StreamState, terminal: boolean, t: Translate): string {
+  if (terminal) return t('日志已结束')
+  if (state === 'live') return t('实时连接')
+  if (state === 'reconnecting') return t('连接中断，正在重试')
+  return t('正在连接…')
 }
 
 export function RunDetailPage() {
@@ -105,6 +115,7 @@ export function RunDetailPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const toast = useToast()
+  const { t } = useI18n()
   const [streamState, setStreamState] = useState<StreamState>('connecting')
   const streamClosedRef = useRef(false)
   const logBoxRef = useRef<HTMLDivElement>(null)
@@ -199,7 +210,7 @@ export function RunDetailPage() {
     return (
       <div className="page-stack">
         <Link to="/runs" className="back-link">
-          <ArrowLeft size={15} aria-hidden="true" /> 运行记录
+          <ArrowLeft size={15} aria-hidden="true" /> {t('运行记录')}
         </Link>
         <div className="card">
           <LoadingBlock lines={6} />
@@ -212,7 +223,7 @@ export function RunDetailPage() {
     return (
       <div className="page-stack">
         <Link to="/runs" className="back-link">
-          <ArrowLeft size={15} aria-hidden="true" /> 运行记录
+          <ArrowLeft size={15} aria-hidden="true" /> {t('运行记录')}
         </Link>
         <ErrorState message={getErrorMessage(detailQuery.error)} onRetry={() => void detailQuery.refetch()} />
       </div>
@@ -221,7 +232,7 @@ export function RunDetailPage() {
 
   const run = detail.run
   const steps = detail.steps
-  const result = describeRunResult(run)
+  const result = describeRunResult(run, t)
   const isActive = run.status === 'queued' || run.status === 'running'
   const duration = durationBetween(run.startedAt, run.finishedAt)
   const completedSteps = steps.filter((step) => ['success', 'partial', 'skipped'].includes(step.status)).length
@@ -231,7 +242,7 @@ export function RunDetailPage() {
     setCancelBusy(true)
     try {
       await api.post(`/api/runs/${runId}/cancel`)
-      toast.push(run.status === 'queued' ? '已取消排队' : '已请求取消，正在停止当前任务…', 'info')
+      toast.push(run.status === 'queued' ? t('已取消排队') : t('已请求取消，正在停止当前任务…'), 'info')
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['run', runId] }),
         queryClient.invalidateQueries({ queryKey: ['runs'] }),
@@ -249,7 +260,7 @@ export function RunDetailPage() {
     setRetryBusy(true)
     try {
       const newRun = await api.post<RunDto>(`/api/runs/${runId}/retry`)
-      toast.push('已创建一次新的运行', 'success')
+      toast.push(t('已创建一次新的运行'), 'success')
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['runs'] }),
         queryClient.invalidateQueries({ queryKey: ['overview'] }),
@@ -268,9 +279,9 @@ export function RunDetailPage() {
         .map((log) => `${formatTime(log.ts)} [${log.level}] ${log.message}`)
         .join('\n')
       await navigator.clipboard.writeText(text)
-      toast.push('日志已复制到剪贴板', 'success')
+      toast.push(t('日志已复制到剪贴板'), 'success')
     } catch {
-      toast.push('复制失败，请检查浏览器剪贴板权限', 'error')
+      toast.push(t('复制失败，请检查浏览器剪贴板权限'), 'error')
     }
   }
 
@@ -286,7 +297,7 @@ export function RunDetailPage() {
     <div className="page-stack">
       <div className="detail-topline">
         <Link to="/runs" className="back-link">
-          <ArrowLeft size={15} aria-hidden="true" /> 运行记录
+          <ArrowLeft size={15} aria-hidden="true" /> {t('运行记录')}
         </Link>
         <span className="detail-id">ID · {run.id}</span>
       </div>
@@ -299,7 +310,7 @@ export function RunDetailPage() {
               <TriggerBadge trigger={run.trigger} />
               <span className="run-hero-id">#{run.id.slice(-6)}</span>
             </div>
-            <h1>{run.accountName}的运行</h1>
+            <h1>{t('{account}的运行', { account: run.accountName })}</h1>
             <p className="run-hero-sub">
               <Link to={`/accounts/${run.accountId}`} className="inline-link">
                 {run.accountName}
@@ -307,13 +318,13 @@ export function RunDetailPage() {
               <span className="dot-sep" aria-hidden="true">·</span>
               <time dateTime={run.createdAt}>{formatDateTime(run.createdAt, { seconds: true })}</time>
               <span className="dot-sep" aria-hidden="true">·</span>
-              <span>{triggerLabels[run.trigger] ?? run.trigger}</span>
+              <span>{t(triggerLabels[run.trigger] ?? run.trigger)}</span>
             </p>
           </div>
           <div className="run-hero-actions">
             {isActive ? (
               <Button variant="danger" icon={<X size={15} aria-hidden="true" />} loading={cancelBusy} onClick={() => void handleCancel()}>
-                {run.status === 'queued' ? '取消排队' : '取消运行'}
+                {run.status === 'queued' ? t('取消排队') : t('取消运行')}
               </Button>
             ) : null}
             {terminal ? (
@@ -323,7 +334,7 @@ export function RunDetailPage() {
                 loading={retryBusy}
                 onClick={() => void handleRetry()}
               >
-                再次运行
+                {t('再次运行')}
               </Button>
             ) : null}
           </div>
@@ -331,15 +342,15 @@ export function RunDetailPage() {
 
         <div className="run-facts">
           <div>
-            <span>开始时间</span>
-            <strong>{run.startedAt ? formatDateTime(run.startedAt, { seconds: true }) : '尚未开始'}</strong>
+            <span>{t('开始时间')}</span>
+            <strong>{run.startedAt ? formatDateTime(run.startedAt, { seconds: true }) : t('尚未开始')}</strong>
           </div>
           <div>
-            <span>耗时</span>
+            <span>{t('耗时')}</span>
             <strong>{duration}</strong>
           </div>
           <div>
-            <span>任务</span>
+            <span>{t('任务')}</span>
             <strong className="run-facts-tasks">{run.taskNames.join(' · ') || '—'}</strong>
           </div>
         </div>
@@ -357,7 +368,7 @@ export function RunDetailPage() {
           </div>
           {result.showAccountLink ? (
             <Link to={`/accounts/${run.accountId}`} className="btn btn-secondary btn-sm">
-              去账号页处理 <ArrowRight size={14} aria-hidden="true" />
+              {t('去账号页处理')} <ArrowRight size={14} aria-hidden="true" />
             </Link>
           ) : null}
         </div>
@@ -367,15 +378,15 @@ export function RunDetailPage() {
         <section className="card steps-card">
           <div className="card-head">
             <div>
-              <h2>步骤时间线</h2>
-              <p>每个任务的开始、结束与结果</p>
+              <h2>{t('步骤时间线')}</h2>
+              <p>{t('每个任务的开始、结束与结果')}</p>
             </div>
             <span className="muted-text">
-              {completedSteps} / {steps.length} 步完成
+              {t('{done} / {total} 步完成', { done: completedSteps, total: steps.length })}
             </span>
           </div>
           {steps.length === 0 ? (
-            <p className="muted-empty">这次运行没有记录步骤。</p>
+            <p className="muted-empty">{t('这次运行没有记录步骤。')}</p>
           ) : (
             <ol className="step-list">
               {steps.map((step, index) => {
@@ -397,15 +408,21 @@ export function RunDetailPage() {
                         <StepStatusBadge status={step.status} />
                       </div>
                       <p className="step-message">
-                        {step.message || (step.status === 'queued' ? '等待开始' : stepStatusLabels[step.status])}
+                        {step.message ||
+                          t(step.status === 'queued' ? '等待开始' : stepStatusLabels[step.status])}
                       </p>
                       <div className="step-meta">
-                        <span>{step.startedAt ? `${formatTime(step.startedAt, false)} 开始` : '尚未开始'}</span>
+                        <span>
+                          {step.startedAt
+                            ? t('{time} 开始', { time: formatTime(step.startedAt, false) })
+                            : t('尚未开始')}
+                        </span>
                         <span className="dot-sep" aria-hidden="true">·</span>
                         <span>{step.startedAt && step.finishedAt ? durationBetween(step.startedAt, step.finishedAt) : '—'}</span>
                         {pointsEarned && pointsEarned > 0 ? (
                           <span className="points-chip">
-                            <Sparkles size={12} aria-hidden="true" /> +{pointsEarned} 积分
+                            <Sparkles size={12} aria-hidden="true" />{' '}
+                            {t('+{points} 积分', { points: pointsEarned })}
                           </span>
                         ) : null}
                       </div>
@@ -420,12 +437,12 @@ export function RunDetailPage() {
         <section className="card logs-card">
           <div className="card-head logs-head">
             <div>
-              <h2>运行日志</h2>
-              <p>最后更新的日志在最下面</p>
+              <h2>{t('运行日志')}</h2>
+              <p>{t('最后更新的日志在最下面')}</p>
             </div>
             <span className={cn('stream-state', connectionClass)}>
               <span className="stream-dot" aria-hidden="true" />
-              {streamLabel(streamState, terminal)}
+              {streamLabel(streamState, terminal, t)}
             </span>
           </div>
           <div className="logs-toolbar">
@@ -436,10 +453,10 @@ export function RunDetailPage() {
               onClick={() => setAutoScroll((value) => !value)}
             >
               <ArrowDown size={13} aria-hidden="true" />
-              {autoScroll ? '自动滚动：开' : '自动滚动：关'}
+              {autoScroll ? t('自动滚动：开') : t('自动滚动：关')}
             </button>
             <Button size="sm" variant="ghost" icon={<Copy size={14} aria-hidden="true" />} onClick={() => void handleCopyLogs()}>
-              复制日志
+              {t('复制日志')}
             </Button>
           </div>
           <div
@@ -451,16 +468,16 @@ export function RunDetailPage() {
               if (!nearBottom) setAutoScroll(false)
             }}
             tabIndex={0}
-            aria-label="运行日志"
+            aria-label={t('运行日志')}
           >
             {logs.length === 0 ? (
               <div className="log-empty">
                 {isActive ? (
                   <>
-                    <Spinner size={18} /> 正在等待这一步的日志…
+                    <Spinner size={18} /> {t('正在等待这一步的日志…')}
                   </>
                 ) : (
-                  '这次运行没有日志。'
+                  t('这次运行没有日志。')
                 )}
               </div>
             ) : (
@@ -474,8 +491,8 @@ export function RunDetailPage() {
             )}
           </div>
           <div className="log-footer">
-            <span>{logs.length} 行</span>
-            <span>步骤与日志来自持久化的运行记录</span>
+            <span>{t('{count} 行', { count: logs.length })}</span>
+            <span>{t('步骤与日志来自持久化的运行记录')}</span>
           </div>
         </section>
       </div>
@@ -483,7 +500,7 @@ export function RunDetailPage() {
       {terminal ? (
         <div className="run-retry-hint">
           <Check size={14} aria-hidden="true" />
-          <span>再次运行会创建一条新的记录；同一账号同一天已成功的任务会自动跳过。</span>
+          <span>{t('再次运行会创建一条新的记录；同一账号同一天已成功的任务会自动跳过。')}</span>
         </div>
       ) : null}
     </div>

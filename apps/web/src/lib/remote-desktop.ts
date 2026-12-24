@@ -1,5 +1,6 @@
+import { t } from '../i18n/core'
+
 const DESKTOP_WINDOW_NAME = 'rewards-console-remote-desktop'
-const PLACEHOLDER_HTML_TITLE = '正在打开远程登录桌面…'
 
 export interface ReservedDesktopWindow {
   popup: Window | null
@@ -27,12 +28,12 @@ export function reserveRemoteDesktopWindow(url: string | null): ReservedDesktopW
   if (popup) {
     try {
       if (popup.location.href === 'about:blank') {
-        popup.document.title = PLACEHOLDER_HTML_TITLE
+        popup.document.title = t('正在打开远程登录桌面…')
         popup.document.body.style.cssText =
           'margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;' +
           'font:15px/1.7 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;' +
           'color:#283e2c;background:#f7f5ee;text-align:center;'
-        popup.document.body.textContent = '正在打开远程登录桌面，请稍候…'
+        popup.document.body.textContent = t('正在打开远程登录桌面，请稍候…')
       }
     } catch {
       // 同名远程桌面标签页已经存在（跨域），保持它当前的登录界面不动。

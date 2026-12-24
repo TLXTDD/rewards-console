@@ -1,5 +1,6 @@
 import { useId, useMemo, useState, type PointerEvent } from 'react'
 import type { PointsSeriesPoint } from '@rewards-console/contracts'
+import { useI18n } from '../i18n'
 import { cn } from '../lib/cn'
 import { dateLabel, dayMonthLabel, formatNumber } from '../lib/format'
 import { EmptyState } from './ui'
@@ -39,6 +40,7 @@ export function TrendChart({
 }) {
   const gradientId = useId().replace(/:/g, '')
   const [hoverIndex, setHoverIndex] = useState<number | null>(null)
+  const { t } = useI18n()
 
   const geometry = useMemo(() => {
     if (data.length === 0) return null
@@ -63,8 +65,8 @@ export function TrendChart({
     return (
       <EmptyState
         className="chart-empty"
-        title="还没有积分趋势"
-        description="运行账号任务后，这里会按每次运行的积分快照自动生成走势。"
+        title={t('还没有积分趋势')}
+        description={t('运行账号任务后，这里会按每次运行的积分快照自动生成走势。')}
       />
     )
   }
@@ -95,7 +97,11 @@ export function TrendChart({
         onPointerMove={handlePointerMove}
         onPointerLeave={() => setHoverIndex(null)}
         role="img"
-        aria-label={`积分趋势：${data.length} 个数据点，从 ${formatNumber(data[0]!.total)} 到 ${formatNumber(data[data.length - 1]!.total)}`}
+        aria-label={t('积分趋势：{count} 个数据点，从 {from} 到 {to}', {
+          count: data.length,
+          from: formatNumber(data[0]!.total),
+          to: formatNumber(data[data.length - 1]!.total),
+        })}
       >
         <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" className="trend-svg" aria-hidden="true">
           <defs>

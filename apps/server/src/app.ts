@@ -4,6 +4,7 @@ import Fastify from 'fastify'
 import cookie from '@fastify/cookie'
 import fastifyStatic from '@fastify/static'
 import type { FastifyInstance } from 'fastify'
+import { serverT } from './i18n'
 import { AppError, errorMessage } from './lib/errors'
 import { loadConfig, type AppConfigOverrides } from './config'
 import { loadOrCreateMasterKey } from './lib/crypto'
@@ -112,11 +113,13 @@ export async function buildApplication(options: BuildApplicationOptions = {}): P
         try {
           originHost = new URL(origin).host
         } catch {
-          reply.code(403).send({ error: { code: 'BAD_ORIGIN', message: '请求来源不合法' } })
+          reply.code(403).send({ error: { code: 'BAD_ORIGIN', message: serverT('请求来源不合法', 'Invalid request origin') } })
           return reply
         }
         if (originHost !== request.headers.host) {
-          reply.code(403).send({ error: { code: 'BAD_ORIGIN', message: '请求来源与站点不一致' } })
+          reply.code(403).send({
+            error: { code: 'BAD_ORIGIN', message: serverT('请求来源与站点不一致', 'Request origin does not match this site') },
+          })
           return reply
         }
       }
@@ -125,7 +128,7 @@ export async function buildApplication(options: BuildApplicationOptions = {}): P
     if (PUBLIC_API.has(pathname)) return
     const user = ctx.auth.getSessionUser(request.cookies.rc_session)
     if (!user) {
-      reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: '请先登录' } })
+      reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: serverT('请先登录', 'Please sign in first') } })
       return reply
     }
     request.authUser = user
@@ -139,17 +142,24 @@ export async function buildApplication(options: BuildApplicationOptions = {}): P
     }
     const httpError = error as { code?: string; statusCode?: number; message?: string }
     if (httpError.code === 'FST_ERR_CTP_INVALID_JSON_BODY') {
-      reply.code(400).send({ error: { code: 'INVALID_JSON', message: '请求体必须是合法的 JSON' } })
+      reply.code(400).send({
+        error: { code: 'INVALID_JSON', message: serverT('请求体必须是合法的 JSON', 'Request body must be valid JSON') },
+      })
       return
     }
     if (httpError.statusCode && httpError.statusCode >= 400 && httpError.statusCode < 500) {
       reply.code(httpError.statusCode).send({
-        error: { code: httpError.code ?? 'BAD_REQUEST', message: httpError.message ?? '请求不合法' },
+        error: {
+          code: httpError.code ?? 'BAD_REQUEST',
+          message: httpError.message ?? serverT('请求不合法', 'Invalid request'),
+        },
       })
       return
     }
     console.error(`[服务端] 处理 ${request.method} ${request.url} 时发生未捕获错误：`, error)
-    reply.code(500).send({ error: { code: 'INTERNAL_ERROR', message: '服务器内部错误，请稍后重试' } })
+    reply.code(500).send({
+      error: { code: 'INTERNAL_ERROR', message: serverT('服务器内部错误，请稍后重试', 'Internal server error; please try again later') },
+    })
   })
 
   registerAuthRoutes(app, ctx)
@@ -177,7 +187,7 @@ export async function buildApplication(options: BuildApplicationOptions = {}): P
     if (request.method === 'GET' && servingSpa && !isApi && pathname[1] !== 'assets') {
       return reply.type('text/html; charset=utf-8').sendFile('index.html')
     }
-    return reply.code(404).send({ error: { code: 'NOT_FOUND', message: '资源不存在' } })
+    return reply.code(404).send({ error: { code: 'NOT_FOUND', message: serverT('资源不存在', 'Resource not found') } })
   })
 
   app.addHook('onClose', async () => {

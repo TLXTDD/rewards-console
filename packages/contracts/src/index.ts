@@ -7,6 +7,10 @@ import { z } from 'zod'
 export const SESSION_STATES = ['unlinked', 'connected', 'needs_human', 'expired'] as const
 export type SessionState = (typeof SESSION_STATES)[number]
 
+/** 控制台界面与用户可见服务端文案支持的语言；后续增加语言只需扩展此列表与词典。 */
+export const APP_LANGUAGES = ['zh-CN', 'en-US'] as const
+export type AppLanguage = (typeof APP_LANGUAGES)[number]
+
 export const RUN_STATUSES = [
   'queued',
   'running',
@@ -291,6 +295,7 @@ export interface NotificationChannelDto {
 }
 
 export interface SettingsDto {
+  language: AppLanguage
   timezone: string
   maxConcurrency: number
   version: string
@@ -418,6 +423,7 @@ export const notificationUpdateInputSchema = notificationCreateInputSchema.parti
 export type NotificationUpdateInput = z.infer<typeof notificationUpdateInputSchema>
 
 export const settingsUpdateInputSchema = z.object({
+  language: z.enum(APP_LANGUAGES).optional(),
   timezone: z.string().trim().min(1).max(80).optional(),
   maxConcurrency: z.number().int().min(1).max(4).optional(),
 })

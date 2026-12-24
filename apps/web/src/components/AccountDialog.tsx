@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { AccountDto } from '@rewards-console/contracts'
 import { api, getErrorMessage } from '../lib/api'
 import { LOCALE_OPTIONS, TIMEZONE_OPTIONS } from '../lib/constants'
+import { useI18n } from '../i18n'
 import { Button, Callout, Field, Input, Modal, Select, Textarea } from './ui'
 import { useToast } from './Toast'
 
@@ -19,6 +20,7 @@ export function AccountDialog({ open, onClose, account, defaultTimezone = 'Asia/
   const toast = useToast()
   const formId = useId()
   const editing = Boolean(account)
+  const { t } = useI18n()
 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -85,7 +87,7 @@ export function AccountDialog({ open, onClose, account, defaultTimezone = 'Asia/
         queryClient.invalidateQueries({ queryKey: ['settings'] }),
         ...(editing && account ? [queryClient.invalidateQueries({ queryKey: ['account', account.id] })] : []),
       ])
-      toast.push(editing ? '账号信息已更新' : '账号已创建。下一步请到账号页完成连接。', 'success')
+      toast.push(editing ? t('账号信息已更新') : t('账号已创建。下一步请到账号页完成连接。'), 'success')
       setPassword('')
       setTotpSecret('')
       onSaved?.(saved)
@@ -101,21 +103,21 @@ export function AccountDialog({ open, onClose, account, defaultTimezone = 'Asia/
     <Modal
       open={open}
       onClose={closeDialog}
-      title={editing ? '编辑账号' : '添加账号'}
+      title={editing ? t('编辑账号') : t('添加账号')}
       description={
         editing
-          ? '修改账号资料。密码和 TOTP 密钥只会加密保存在本机，接口与页面都不会回显。'
-          : '账号密码与 TOTP 密钥都是可选项，保存时会用主密钥加密。你也可以先创建账号，稍后再补充。'
+          ? t('修改账号资料。密码和 TOTP 密钥只会加密保存在本机，接口与页面都不会回显。')
+          : t('账号密码与 TOTP 密钥都是可选项，保存时会用主密钥加密。你也可以先创建账号，稍后再补充。')
       }
       size="lg"
       dismissible={!busy}
       footer={
         <>
           <Button onClick={closeDialog} disabled={busy}>
-            取消
+            {t('取消')}
           </Button>
           <Button type="submit" form={formId} variant="primary" loading={busy}>
-            {editing ? '保存修改' : '创建账号'}
+            {editing ? t('保存修改') : t('创建账号')}
           </Button>
         </>
       }
@@ -123,23 +125,23 @@ export function AccountDialog({ open, onClose, account, defaultTimezone = 'Asia/
       <form id={formId} className="form-stack" onSubmit={handleSubmit}>
         {error ? (
           <Callout tone="danger">
-            <strong>没有保存成功</strong>
+            <strong>{t('没有保存成功')}</strong>
             <p>{error}</p>
           </Callout>
         ) : null}
         <div className="form-grid cols-2">
-          <Field label="账号名称" htmlFor="account-name">
+          <Field label={t('账号名称')} htmlFor="account-name">
             <Input
               id="account-name"
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="例如：主账号"
+              placeholder={t('例如：主账号')}
               maxLength={50}
               autoFocus
               required
             />
           </Field>
-          <Field label="Microsoft 邮箱" htmlFor="account-email">
+          <Field label={t('Microsoft 邮箱')} htmlFor="account-email">
             <Input
               id="account-email"
               type="email"
@@ -152,16 +154,16 @@ export function AccountDialog({ open, onClose, account, defaultTimezone = 'Asia/
           </Field>
         </div>
         <div className="form-grid cols-2">
-          <Field label="界面语言" htmlFor="account-locale" hint="用于浏览器 locale 设置。">
+          <Field label={t('界面语言')} htmlFor="account-locale" hint={t('用于浏览器 locale 设置。')}>
             <Select id="account-locale" value={locale} onChange={(event) => setLocale(event.target.value)}>
               {localeOptions.map((option) => (
                 <option key={option.value} value={option.value}>
-                  {option.label}
+                  {t(option.label)}
                 </option>
               ))}
             </Select>
           </Field>
-          <Field label="账号时区" htmlFor="account-timezone" hint="决定每日任务完成状态的日期边界。">
+          <Field label={t('账号时区')} htmlFor="account-timezone" hint={t('决定每日任务完成状态的日期边界。')}>
             <Select id="account-timezone" value={timezone} onChange={(event) => setTimezone(event.target.value)}>
               {timezoneOptions.map((value) => (
                 <option key={value} value={value}>
@@ -173,14 +175,14 @@ export function AccountDialog({ open, onClose, account, defaultTimezone = 'Asia/
         </div>
         <div className="form-grid cols-2">
           <Field
-            label="登录密码（可选）"
+            label={t('登录密码（可选）')}
             htmlFor="account-password"
             hint={
               editing
                 ? account?.hasPassword
-                  ? '已保存密码。留空表示不修改。连接时会尝试用它自动登录；验证码/二次验证仍需手动完成。'
-                  : '当前没有保存密码，填写后会加密保存，并在连接时尝试自动登录。'
-                : '填写后会加密保存在本机，不会在界面中回显；连接时会尝试用它自动登录，验证码/二次验证仍需手动完成。'
+                  ? t('已保存密码。留空表示不修改。连接时会尝试用它自动登录；验证码/二次验证仍需手动完成。')
+                  : t('当前没有保存密码，填写后会加密保存，并在连接时尝试自动登录。')
+                : t('填写后会加密保存在本机，不会在界面中回显；连接时会尝试用它自动登录，验证码/二次验证仍需手动完成。')
             }
           >
             <Input
@@ -188,20 +190,20 @@ export function AccountDialog({ open, onClose, account, defaultTimezone = 'Asia/
               type="password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              placeholder={editing ? '留空保持不变' : '可留空'}
+              placeholder={editing ? t('留空保持不变') : t('可留空')}
               autoComplete="new-password"
               maxLength={300}
             />
           </Field>
           <Field
-            label="TOTP 密钥（可选）"
+            label={t('TOTP 密钥（可选）')}
             htmlFor="account-totp"
             hint={
               editing
                 ? account?.hasTotp
-                  ? '已保存 TOTP 密钥。留空表示不修改。当前版本需手动完成验证。'
-                  : '当前没有保存 TOTP 密钥。'
-                : '仅加密保存，当前版本不自动填写二次验证码。'
+                  ? t('已保存 TOTP 密钥。留空表示不修改。当前版本需手动完成验证。')
+                  : t('当前没有保存 TOTP 密钥。')
+                : t('仅加密保存，当前版本不自动填写二次验证码。')
             }
           >
             <Input
@@ -209,19 +211,19 @@ export function AccountDialog({ open, onClose, account, defaultTimezone = 'Asia/
               type="password"
               value={totpSecret}
               onChange={(event) => setTotpSecret(event.target.value)}
-              placeholder={editing ? '留空保持不变' : '可留空'}
+              placeholder={editing ? t('留空保持不变') : t('可留空')}
               autoComplete="new-password"
               maxLength={300}
             />
           </Field>
         </div>
-        <Field label="备注" htmlFor="account-notes" hint="例如账号用途、地区说明；最多 500 字。">
+        <Field label={t('备注')} htmlFor="account-notes" hint={t('例如账号用途、地区说明；最多 500 字。')}>
           <Textarea
             id="account-notes"
             rows={2}
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
-            placeholder="写一些只有自己需要知道的备注"
+            placeholder={t('写一些只有自己需要知道的备注')}
             maxLength={500}
           />
         </Field>
@@ -233,8 +235,8 @@ export function AccountDialog({ open, onClose, account, defaultTimezone = 'Asia/
             className="checkbox"
           />
           <span>
-            <strong>启用这个账号</strong>
-            <small>停用后不会参与计划调度或立即运行，但历史记录会保留。</small>
+            <strong>{t('启用这个账号')}</strong>
+            <small>{t('停用后不会参与计划调度或立即运行，但历史记录会保留。')}</small>
           </span>
         </label>
       </form>

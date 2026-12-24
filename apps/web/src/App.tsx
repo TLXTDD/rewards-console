@@ -7,6 +7,7 @@ import { api, getErrorMessage } from './lib/api'
 import { ToastProvider } from './components/Toast'
 import { AppShell } from './components/AppShell'
 import { Button } from './components/ui'
+import { I18nProvider, useI18n } from './i18n'
 import { AuthPage } from './pages/AuthPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { AccountsPage } from './pages/AccountsPage'
@@ -21,6 +22,7 @@ import { SettingsPage } from './pages/SettingsPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 
 function SplashScreen() {
+  const { t } = useI18n()
   return (
     <div className="splash-screen">
       <div className="splash-brand">
@@ -29,18 +31,19 @@ function SplashScreen() {
         </span>
         <div>
           <strong>Rewards Console</strong>
-          <span>奖励控制台</span>
+          <span>{t('奖励控制台')}</span>
         </div>
       </div>
       <div className="splash-loading">
         <LoaderCircle size={18} className="spin" aria-hidden="true" />
-        正在打开任务台…
+        {t('正在打开任务台…')}
       </div>
     </div>
   )
 }
 
 function BootError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const { t } = useI18n()
   return (
     <div className="splash-screen">
       <div className="boot-error">
@@ -50,14 +53,14 @@ function BootError({ message, onRetry }: { message: string; onRetry: () => void 
           </span>
           <div>
             <strong>Rewards Console</strong>
-            <span>奖励控制台</span>
+            <span>{t('奖励控制台')}</span>
           </div>
         </div>
-        <h1>暂时连不上管理服务</h1>
+        <h1>{t('暂时连不上管理服务')}</h1>
         <p>{message}</p>
-        <p className="boot-error-hint">请确认服务端已启动，然后重试。数据不会因此丢失。</p>
+        <p className="boot-error-hint">{t('请确认服务端已启动，然后重试。数据不会因此丢失。')}</p>
         <Button variant="primary" onClick={onRetry}>
-          再试一次
+          {t('再试一次')}
         </Button>
       </div>
     </div>
@@ -124,10 +127,12 @@ function Root() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <ToastProvider>
-        <Root />
-      </ToastProvider>
-    </BrowserRouter>
+    <I18nProvider>
+      <BrowserRouter>
+        <ToastProvider>
+          <Root />
+        </ToastProvider>
+      </BrowserRouter>
+    </I18nProvider>
   )
 }

@@ -5,6 +5,7 @@ import type {
   SessionState,
   TaskConfig,
 } from '@rewards-console/contracts'
+import { serverT } from '../i18n'
 import type { Db } from '../db/database'
 import { parseJson } from '../db/database'
 import { decryptSecret, encryptSecret, newId } from '../lib/crypto'
@@ -112,7 +113,7 @@ export class AccountsService {
 
   requireRow(id: string): AccountRow {
     const row = this.getRow(id)
-    if (!row) throw notFound('账号不存在或已被删除')
+    if (!row) throw notFound(serverT('账号不存在或已被删除', 'Account does not exist or has been deleted'))
     return row
   }
 
@@ -122,7 +123,10 @@ export class AccountsService {
 
   private assertTimezone(timezone: string): void {
     if (!isValidTimezone(timezone)) {
-      throw badRequest('INVALID_TIMEZONE', '请输入合法的 IANA 时区，例如 Asia/Shanghai')
+      throw badRequest(
+        'INVALID_TIMEZONE',
+        serverT('请输入合法的 IANA 时区，例如 Asia/Shanghai', 'Enter a valid IANA time zone, e.g. Asia/Shanghai'),
+      )
     }
   }
 
@@ -131,7 +135,7 @@ export class AccountsService {
       .prepare('SELECT id FROM accounts WHERE email = ? COLLATE NOCASE')
       .get(email) as { id: string } | undefined
     if (existing && existing.id !== excludeId) {
-      throw conflict('ACCOUNT_EMAIL_EXISTS', '已经存在使用这个邮箱的账号')
+      throw conflict('ACCOUNT_EMAIL_EXISTS', serverT('已经存在使用这个邮箱的账号', 'An account with this email already exists'))
     }
   }
 
@@ -174,7 +178,7 @@ export class AccountsService {
     if (input.email !== undefined) this.assertEmailAvailable(input.email, id)
     if (input.timezone !== undefined) this.assertTimezone(input.timezone)
     if (input.name !== undefined && input.name.trim() === '') {
-      throw badRequest('VALIDATION_ERROR', '账号名称不能为空')
+      throw badRequest('VALIDATION_ERROR', serverT('账号名称不能为空', 'Account name cannot be empty'))
     }
     const sets: string[] = []
     const values: SqlValue[] = []
@@ -205,7 +209,12 @@ export class AccountsService {
     const active = this.db
       .prepare("SELECT id FROM runs WHERE account_id = ? AND status IN ('queued','running') LIMIT 1")
       .get(id) as { id: string } | undefined
-    if (active) throw conflict('ACCOUNT_HAS_ACTIVE_RUN', '这个账号还有运行中的任务，请先取消或等待结束再删除')
+    if (active) {
+      throw conflict(
+        'ACCOUNT_HAS_ACTIVE_RUN',
+        serverT('这个账号还有运行中的任务，请先取消或等待结束再删除', 'This account still has active runs; cancel them or wait for them to finish before deleting'),
+      )
+    }
     const remove = this.db.transaction(() => {
       this.db.prepare('DELETE FROM accounts WHERE id = ?').run(id)
       const schedules = this.db.prepare('SELECT id, account_ids_json FROM schedules').all() as {
@@ -277,14 +286,22 @@ export class AccountsService {
       try {
         secrets.password = decryptSecret(row.password_enc, this.masterKey)
       } catch {
-        throw new AppError(500, 'VAULT_ERROR', '无法解密账号密码，请重新保存该账号的密码')
+        throw new AppError(
+          500,
+          'VAULT_ERROR',
+          serverT('无法解密账号密码，请重新保存该账号的密码', "Unable to decrypt the account password; save this account's password again"),
+        )
       }
     }
     if (row.totp_secret_enc) {
       try {
         secrets.totpSecret = decryptSecret(row.totp_secret_enc, this.masterKey)
       } catch {
-        throw new AppError(500, 'VAULT_ERROR', '无法解密 TOTP 密钥，请重新保存该账号的 TOTP 密钥')
+        throw new AppError(
+          500,
+          'VAULT_ERROR',
+          serverT('无法解密 TOTP 密钥，请重新保存该账号的 TOTP 密钥', "Unable to decrypt the TOTP secret; save this account's TOTP secret again"),
+        )
       }
     }
     return secrets

@@ -5,6 +5,8 @@
 > **2026-12-22 更新：演示模式已彻底移除。** 应用现在只有浏览器自动执行一种运行方式，设置接口不再有 `mode` / `demoSeedAvailable`，`/api/demo/seed` 已删除；通知渠道扩展为 14 种。本文档下方“已验证记录”中较早涉及演示模式/模式切换的条目仅作历史记录，操作说明已按 live-only 更新。
 >
 > **2026-12-23 更新：** 自动登录遇到「在 GitHub 上登录」页会先点「其他登录方法」→「使用密码」；计划新增随机错峰窗口与各账号独立时间（默认 30 分钟，可设 0–180 分钟）；计划与多账号立即运行改为整批合并成一条通知。数据库自动迁移到 schema v2（先备份再升级）。
+>
+> **2026-12-24 更新：** 新增 **简体中文（默认）/ English 双语**：登录页/初始化页、设置页与右上角用户菜单可切换；界面、任务说明、运行日志/摘要、会话提示与外发通知随当前语言生成（历史记录保留原语言）。语言只存于现有 `app_settings.language`，无新环境变量、无需数据库迁移，`docker compose up -d --build` 重建即可。
 
 > **先确认范围**
 >
@@ -118,7 +120,7 @@ COOKIE_SECURE=false
 
    容器启动日志应出现 `[虚拟桌面] noVNC 登录桌面已就绪…`（`docker compose logs rewards-console`）。
 
-2. 打开 **http://127.0.0.1:4310**，创建管理员。
+2. 打开 **http://127.0.0.1:4310**，创建管理员。初始化/登录页卡片顶部可切换 `English` / `中文`；登录后在「设置 → 界面语言」或右上角用户菜单切换界面语言。语言偏好保存在数据库 `app_settings.language`（默认 `zh-CN`），不需要改 `.env` 或重建镜像；切换后新生成的运行日志、摘要、任务说明、会话提示与外发通知使用新语言，历史记录保持生成时的语言。
 3. 在「账号」页添加账号，点某个账号的「连接」（或进入账号详情点「连接账号 / 重新登录」）。Chromium 会在容器内的虚拟桌面中启动，同时浏览器会**自动打开远程登录桌面标签页**：本机 Docker 直接访问 **http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale**。再次点「连接 / 重新登录」会复用这个已打开的标签页并聚焦，不重复弹窗。
 4. 如果浏览器拦截了自动打开的弹窗，页面会提示「浏览器拦截了远程桌面弹窗」，并保留 **打开远程登录桌面** 链接（账号页、账号详情、设置页均有）；允许本站弹窗后再点连接，或直接点该链接。远程服务器请先建立 SSH 隧道，见[下一节](#远程主机如何打开-novnc)。
 
@@ -387,9 +389,10 @@ docker run --rm --user node -v rewards-console_rewards-data:/data:ro rewards-con
 - **Docker live-only 重启验证（2026-12-22 最终）**：重建镜像并重启默认容器 `rewards-console-rewards-console-1`，状态 `healthy`，控制台与 noVNC 均返回 200。命名卷 `rewards-console_rewards-data` 保留：2 个真实账号仍为 `connected`（积分 25076 / 182），6 条历史运行保留；旧版遗留的 `app_settings.mode=live` 键在启动时清理；`/api/demo/seed` 未登录返回 401（认证后 404），前端 bundle 不再包含「演示模式」「载入演示数据」；服务端日志为「浏览器自动执行已启用：Playwright Chromium（实验性功能）」。
 - **连接时自动打开远程桌面（2026-12-23）**：账号页「连接」与账号详情「连接账号 / 重新登录」在点击事件内同步预留 `rewards-console-remote-desktop` 标签页，连接成功后跳转 `LIVE_DESKTOP_URL`；同名远程桌面已打开时只聚焦不刷新；接口失败关闭 `about:blank` 占位页；弹窗被拦截时用 info Toast 提示使用页面上的「打开远程登录桌面」链接。`pnpm typecheck`、`pnpm test`（8 文件 / 31 项）、`pnpm build`、`pnpm e2e`（约 22 秒，新增假 noVNC 页面并断言自动打开、重新登录复用同一标签页）通过；截图更新。Docker 镜像重建并重启后 `healthy`，保留 `rewards-console_rewards-data` 卷（2 个真实账号仍 `connected`，6 条历史运行），控制台与 noVNC 均返回 200。
 - **GitHub 联合登录改用密码 + 随机错峰计划 + 批次合并通知（2026-12-23）**：`advanceLoginToPasswordEntry` 自动识别「在 GitHub 上登录」并点击「其他登录方法」→「使用密码」；真实页面探测（容器内独立 profile、账号 `1931920948@qq.com`）成功到达「输入你的密码」页，探测未提交真实密码。计划增加 `randomWindowMinutes`（默认 30，0–180）与确定性账号级随机偏移；到期前预览各账号秒级时间，到期后持久化 pending 并每 500ms 错峰入队；修改/停用/删除计划取消 pending，重启继续。`run_batches` + `scheduled_account_runs` + `runs.batch_id` 让计划触发、计划立即触发与多账号立即运行等待整批结束后只发一条合并通知。DB schema 自动迁移 1→2（先在真实库副本验证，再备份原库后升级；真实库 2 个账号仍 `connected`、6 条运行保留）。`pnpm typecheck`、`pnpm test`（9 文件 / 42 项）、`pnpm build`、`pnpm e2e`（约 30 秒，账号=2、运行=7，含错峰预览/编辑、计划与手动批次各只发 1 条通知）通过；README、SPEC、DOCKER、截图更新。默认容器已重建并重启，`healthy`，控制台/noVNC 均 200。
+- **中英双语国际化（2026-12-24）**：新增 `APP_LANGUAGES` / `SettingsDto.language`；服务端 `i18n.ts`（全局语言、`serverT`/`serverTn`、共享校验文案映射）本地化任务目录、运行日志/摘要/错误、账号会话提示、计划跳过/取消原因、14 渠道通知与测试通知、认证/API 错误；Web 端新增 `I18nProvider`/`useI18n`/`useLanguageSwitcher` 与 `en-common/en-components/en-pages.ts` 词典（719 条生效词条），全部页面/对话框/空态/错误、状态与渠道标签、cron/日期/数字格式英文化；登录页与设置页/用户菜单可切换，`localStorage` + `app_settings.language` 持久化并同步；登录失败英文错误由客户端错误码映射；历史记录不翻译。`pnpm typecheck`、`pnpm test`（**10 文件 / 50 项**，新增 8 项服务端英文测试；原 42 项中文断言不变）、`pnpm i18n:check`（665 次字面量 `t()` / 719 条生效词条，缺失 0、占位符错误 0）、`pnpm build`、`pnpm e2e`（约 36 秒，账号=2、运行=8；新增英文空状态 8 页无中文残留、英文登录/登录错误/运行/Webhook 通知/运行详情、切回中文）通过；中文与英文截图已更新。默认容器重建并重启后 `healthy`，保留命名卷 `rewards-console_rewards-data`（2 个真实账号仍 `connected`，积分 25076 / 182，6 条历史运行，schema v2 不变；未设置 language 时默认 `zh-CN`），控制台与 noVNC 均返回 200。
 - **无头 Chromium 与生命周期**：在容器内以 `node` 用户用持久化 profile 启动 Headless Chromium 161.0.8219.4 并渲染测试页成功（`HEADLESS_OK`）；`docker compose stop` 收到 SIGTERM 后约 1 秒内优雅退出，`docker compose start` 后重新 `healthy`。登录 watcher 打开窗口约 10 分钟后超时关闭，重启容器会结束未完成的登录窗口。
 - **最终状态**：独立测试项目/卷已清理；默认项目 `rewards-console` 已用最新镜像在 **127.0.0.1:4310**（控制台）与 **127.0.0.1:6080**（noVNC）运行且 `healthy`，`noVNC` 返回 200。现有命名卷 `rewards-console_rewards-data` 保留，当前 `setupRequired:false`、浏览器自动执行，含 2 个账号与 profile；两个账号均已连接，登录与自动填写已验证；每日活动均为 3/3、必应搜索均为 1/1；账号 A 日常任务 40/40，账号 B 日常任务 0/0；积分随下一轮运行同步到面板最新值。
-- **未验证 / 需手动**：移动应用签到（Bing 手机 App 专属，网页无签到入口）、Edge 激活（需在 Edge 中激活）；GitHub 联合登录页之后的真实密码提交（只验证到密码输入框）；随机错峰在真实 Rewards 账号上的多日定时触发（用可控基准时间与短窗口验证）；Server酱、PushPlus、企业微信、钉钉、飞书、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、SMTP 等外部通知渠道的真实投递（自动化测试覆盖请求构造、字段校验、SMTP 调用与本地 Webhook）；HTTPS 与 noVNC 反向代理；非 `linux/arm64` 架构构建、跨架构构建。自动化测试见 README「测试与验证」。
+- **未验证 / 需手动**：移动应用签到（Bing 手机 App 专属，网页无签到入口）、Edge 激活（需在 Edge 中激活）；GitHub 联合登录页之后的真实密码提交（只验证到密码输入框）；随机错峰在真实 Rewards 账号上的多日定时触发（用可控基准时间与短窗口验证）；国际化仅提供简体中文与 English、用 `FakeLiveRuntime` 与英文模式服务端测试覆盖（未在真实 Rewards 账号跑英文生成；服务端控制台日志仍为中文；历史记录不翻译；繁中/日文等仅作账号浏览器语言）；Server酱、PushPlus、企业微信、钉钉、飞书、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、SMTP 等外部通知渠道的真实投递（自动化测试覆盖请求构造、字段校验、SMTP 调用与本地 Webhook）；HTTPS 与 noVNC 反向代理；非 `linux/arm64` 架构构建、跨架构构建。自动化测试见 README「测试与验证」。
 
 ## 10. 相关文件
 

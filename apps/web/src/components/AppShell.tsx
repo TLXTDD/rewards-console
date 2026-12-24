@@ -8,6 +8,7 @@ import {
   ChevronRight,
   History,
   LayoutDashboard,
+  Languages,
   ListChecks,
   LogOut,
   Menu,
@@ -20,6 +21,8 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 import type { AuthStatusDto, OverviewDto, SettingsDto } from '@rewards-console/contracts'
+import type { AppLanguage } from '@rewards-console/contracts'
+import { translate, useI18n, useLanguageSwitcher } from '../i18n'
 import { api, getErrorMessage } from '../lib/api'
 import { cn } from '../lib/cn'
 import { Avatar } from './status'
@@ -85,10 +88,14 @@ function Shell() {
   const queryClient = useQueryClient()
   const location = useLocation()
   const toast = useToast()
+  const { t, language, setLanguage } = useI18n()
+  const { switchLanguage } = useLanguageSwitcher()
   const { openRun } = useRunDialog()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
+  const [languageBusy, setLanguageBusy] = useState(false)
+  const appliedServerLanguage = useRef<AppLanguage | null>(null)
   const userMenuRef = useRef<HTMLDivElement>(null)
 
   const settingsQuery = useQuery({
@@ -106,6 +113,19 @@ function Shell() {
   const username = settings?.user.username ?? '管理员'
   const title = pageTitle(location.pathname)
   const attentionCount = overviewQuery.data?.attention.length ?? 0
+
+  // 服务端 app_settings.language 是登录后界面语言的权威值；首次加载或其它浏览器切换时同步过来。
+  useEffect(() => {
+    const serverLanguage = settings?.language
+    if (!serverLanguage) return
+    if (appliedServerLanguage.current === serverLanguage) return
+    appliedServerLanguage.current = serverLanguage
+    if (language !== serverLanguage) setLanguage(serverLanguage)
+  }, [settings?.language, language, setLanguage])
+
+  useEffect(() => {
+    document.title = `${translate(language, title)} · Rewards Console`
+  }, [language, title])
 
   useEffect(() => {
     setMobileOpen(false)
@@ -160,6 +180,21 @@ function Shell() {
     }
   }
 
+  async function handleToggleLanguage() {
+    if (languageBusy) return
+    const next: AppLanguage = language === 'zh-CN' ? 'en-US' : 'zh-CN'
+    setLanguageBusy(true)
+    try {
+      await switchLanguage(next)
+      setUserMenuOpen(false)
+      toast.push(translate(next, '界面语言已切换'), 'success')
+    } catch (caught) {
+      toast.push(getErrorMessage(caught), 'error')
+    } finally {
+      setLanguageBusy(false)
+    }
+  }
+
   return (
     <div className="app-frame">
       <div
@@ -167,18 +202,18 @@ function Shell() {
         aria-hidden="true"
         onClick={() => setMobileOpen(false)}
       />
-      <aside id="app-sidebar" className={cn('sidebar', mobileOpen && 'is-open')} aria-label="主导航">
+      <aside id="app-sidebar" className={cn('sidebar', mobileOpen && 'is-open')} aria-label={t('主导航')}>
         <div className="sidebar-top">
-          <Link to="/" className="brand" onClick={() => setMobileOpen(false)} aria-label="Rewards Console 首页">
+          <Link to="/" className="brand" onClick={() => setMobileOpen(false)} aria-label={t('Rewards Console 首页')}>
             <span className="brand-mark">
               <Sparkles size={19} aria-hidden="true" />
             </span>
             <span className="brand-copy">
               <strong>Rewards Console</strong>
-              <small>奖励控制台</small>
+              <small>{t('奖励控制台')}</small>
             </span>
           </Link>
-          <IconButton className="sidebar-close" label="关闭导航" onClick={() => setMobileOpen(false)}>
+          <IconButton className="sidebar-close" label={t('关闭导航')} onClick={() => setMobileOpen(false)}>
             <X size={18} aria-hidden="true" />
           </IconButton>
         </div>
@@ -186,7 +221,7 @@ function Shell() {
         <nav className="sidebar-nav">
           {navGroups.map((group) => (
             <div className="nav-group" key={group.label}>
-              <p className="nav-label">{group.label}</p>
+              <p className="nav-label">{t(group.label)}</p>
               {group.items.map((item) => {
                 const Icon = item.icon
                 return (
@@ -198,9 +233,9 @@ function Shell() {
                     onClick={() => setMobileOpen(false)}
                   >
                     <Icon size={18} aria-hidden="true" />
-                    <span>{item.label}</span>
+                    <span>{t(item.label)}</span>
                     {item.to === '/accounts' && attentionCount > 0 ? (
-                      <span className="nav-badge" aria-label={`${attentionCount} 个账号需要关注`}>
+                      <span className="nav-badge" aria-label={t('{count} 个账号需要关注', { count: attentionCount })}>
                         {attentionCount}
                       </span>
                     ) : null}
@@ -217,33 +252,35 @@ function Shell() {
               <ShieldAlert size={16} aria-hidden="true" />
             </span>
             <span className="sidebar-mode-copy">
-              <strong>浏览器自动执行</strong>
+              <strong>{t('浏览器自动执行')}</strong>
               <small>
-                {liveDesktopUrl ? '远程桌面 Chromium · 实验性' : 'Chromium 任务 · 实验性'}
+                {liveDesktopUrl ? t('远程桌面 Chromium · 实验性') : t('Chromium 任务 · 实验性')}
               </small>
             </span>
             <ChevronRight size={15} aria-hidden="true" />
           </Link>
-          <p className="sidebar-version">v{settings?.version ?? '0.1.0'} · 自托管 · SQLite</p>
+          <p className="sidebar-version">
+            v{settings?.version ?? '0.1.0'} · {t('自托管 · SQLite')}
+          </p>
         </div>
       </aside>
 
       <div className="main-column">
         <header className="topbar">
           <div className="topbar-left">
-            <IconButton className="mobile-menu-btn" label="打开导航" onClick={() => setMobileOpen(true)}>
+            <IconButton className="mobile-menu-btn" label={t('打开导航')} onClick={() => setMobileOpen(true)}>
               <Menu size={20} aria-hidden="true" />
             </IconButton>
-            <nav className="topbar-crumb" aria-label="面包屑">
-              <span className="crumb-root">控制台</span>
+            <nav className="topbar-crumb" aria-label={t('面包屑')}>
+              <span className="crumb-root">{t('控制台')}</span>
               <ChevronRight size={13} aria-hidden="true" />
-              <span className="crumb-current">{title}</span>
+              <span className="crumb-current">{t(title)}</span>
             </nav>
           </div>
           <div className="topbar-actions">
             <span className="mode-chip mode-chip-live">
               <i aria-hidden="true" />
-              Chromium 自动执行
+              {t('Chromium 自动执行')}
             </span>
             <Button
               variant="primary"
@@ -252,7 +289,7 @@ function Shell() {
               onClick={() => openRun()}
               className="topbar-run"
             >
-              立即运行
+              {t('立即运行')}
             </Button>
             <div className="user-menu" ref={userMenuRef}>
               <button
@@ -272,11 +309,21 @@ function Shell() {
                     <Avatar name={username} size="md" />
                     <div>
                       <strong>{username}</strong>
-                      <small>唯一管理员</small>
+                      <small>{t('唯一管理员')}</small>
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="user-pop-item"
+                    onClick={() => void handleToggleLanguage()}
+                    disabled={languageBusy}
+                  >
+                    {languageBusy ? <Spinner size={15} /> : <Languages size={16} aria-hidden="true" />}
+                    {language === 'zh-CN' ? t('切换到 English') : t('切换到中文')}
+                  </button>
                   <Link to="/settings" role="menuitem" className="user-pop-item" onClick={() => setUserMenuOpen(false)}>
-                    <Settings size={16} aria-hidden="true" /> 设置与账号安全
+                    <Settings size={16} aria-hidden="true" /> {t('设置与账号安全')}
                   </Link>
                   <button
                     type="button"
@@ -286,7 +333,7 @@ function Shell() {
                     disabled={loggingOut}
                   >
                     {loggingOut ? <Spinner size={15} /> : <LogOut size={16} aria-hidden="true" />}
-                    {loggingOut ? '正在退出…' : '退出登录'}
+                    {loggingOut ? t('正在退出…') : t('退出登录')}
                   </button>
                 </div>
               ) : null}
@@ -300,15 +347,16 @@ function Shell() {
               <ShieldAlert size={17} aria-hidden="true" />
             </span>
             <p>
-              <strong>浏览器自动执行 · 实验性</strong>
+              <strong>{t('浏览器自动执行 · 实验性')}</strong>
               <span>
-                {`每日活动、必应搜索打卡、活动与连续打卡、日常任务已适配；移动应用签到与 Edge 激活需手动。登录或校验请在${
-                  liveDesktopUrl ? '连接账号后打开的远程桌面' : '本机浏览器'
-                }中完成。`}
+                {t(
+                  '每日活动、必应搜索打卡、活动与连续打卡、日常任务已适配；移动应用签到与 Edge 激活需手动。登录或校验请在{where}中完成。',
+                  { where: liveDesktopUrl ? t('连接账号后打开的远程桌面') : t('本机浏览器') },
+                )}
               </span>
             </p>
             <Link to="/settings" className="mode-banner-link">
-              查看说明 <ChevronRight size={14} aria-hidden="true" />
+              {t('查看说明')} <ChevronRight size={14} aria-hidden="true" />
             </Link>
           </div>
 
@@ -316,7 +364,7 @@ function Shell() {
 
           <footer className="app-footer">
             <span>Rewards Console v{settings?.version ?? '0.1.0'}</span>
-            <span>数据保存在本机 · 自托管 · SQLite</span>
+            <span>{t('数据保存在本机 · 自托管 · SQLite')}</span>
           </footer>
         </main>
       </div>

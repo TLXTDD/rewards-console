@@ -4,6 +4,7 @@ import type { AccountDto, ScheduleDto, TaskCatalogItem } from '@rewards-console/
 import { api, getErrorMessage } from '../lib/api'
 import { CRON_PRESETS, TIMEZONE_OPTIONS } from '../lib/constants'
 import { describeCron, formatDateTime } from '../lib/format'
+import { useI18n } from '../i18n'
 import {
   Button,
   Callout,
@@ -28,6 +29,7 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
   const toast = useToast()
   const formId = useId()
   const editing = Boolean(schedule)
+  const { t } = useI18n()
 
   const accountsQuery = useQuery({
     queryKey: ['accounts'],
@@ -95,11 +97,11 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
     event.preventDefault()
     if (busy) return
     if (!effectiveCron) {
-      setError('请填写 cron 表达式。')
+      setError(t('请填写 cron 表达式。'))
       return
     }
     if (!Number.isFinite(randomWindow) || randomWindow < 0 || randomWindow > 180) {
-      setError('随机错峰窗口需要在 0–180 分钟之间。')
+      setError(t('随机错峰窗口需要在 0–180 分钟之间。'))
       return
     }
     setBusy(true)
@@ -121,7 +123,7 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
         queryClient.invalidateQueries({ queryKey: ['schedules'] }),
         queryClient.invalidateQueries({ queryKey: ['overview'] }),
       ])
-      toast.push(editing ? '计划已更新' : '计划已创建', 'success')
+      toast.push(editing ? t('计划已更新') : t('计划已创建'), 'success')
       onSaved?.(saved)
       onClose()
     } catch (caught) {
@@ -137,17 +139,17 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
     <Modal
       open={open}
       onClose={onClose}
-      title={editing ? '编辑计划' : '新建计划'}
-      description="计划会按设定的时区触发；到点后每个已连接且启用的账号会在随机错峰窗口内各自触发，避免同时完成。"
+      title={editing ? t('编辑计划') : t('新建计划')}
+      description={t('计划会按设定的时区触发；到点后每个已连接且启用的账号会在随机错峰窗口内各自触发，避免同时完成。')}
       size="lg"
       dismissible={!busy}
       footer={
         <>
           <Button onClick={onClose} disabled={busy}>
-            取消
+            {t('取消')}
           </Button>
           <Button type="submit" form={formId} variant="primary" loading={busy} disabled={loading}>
-            {editing ? '保存修改' : '创建计划'}
+            {editing ? t('保存修改') : t('创建计划')}
           </Button>
         </>
       }
@@ -155,28 +157,28 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
       <form id={formId} className="form-stack" onSubmit={handleSubmit}>
         {error ? (
           <Callout tone="danger">
-            <strong>没有保存成功</strong>
+            <strong>{t('没有保存成功')}</strong>
             <p>{error}</p>
           </Callout>
         ) : null}
         {loading ? (
           <div className="dialog-loading">
-            <Spinner size={20} /> 正在读取账号与任务…
+            <Spinner size={20} /> {t('正在读取账号与任务…')}
           </div>
         ) : null}
         <div className="form-grid cols-2">
-          <Field label="计划名称" htmlFor="schedule-name">
+          <Field label={t('计划名称')} htmlFor="schedule-name">
             <Input
               id="schedule-name"
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="例如：每日早晨巡航"
+              placeholder={t('例如：每日早晨巡航')}
               maxLength={60}
               autoFocus
               required
             />
           </Field>
-          <Field label="时区" htmlFor="schedule-timezone" hint="触发时间的时区，与显示时间无关。">
+          <Field label={t('时区')} htmlFor="schedule-timezone" hint={t('触发时间的时区，与显示时间无关。')}>
             <Select id="schedule-timezone" value={timezone} onChange={(event) => setTimezone(event.target.value)}>
               {timezoneOptions.map((value) => (
                 <option key={value} value={value}>
@@ -187,7 +189,7 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
           </Field>
         </div>
         <div className="form-grid cols-2">
-          <Field label="执行频率" htmlFor="schedule-preset">
+          <Field label={t('执行频率')} htmlFor="schedule-preset">
             <Select
               id="schedule-preset"
               value={preset}
@@ -199,13 +201,21 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
             >
               {CRON_PRESETS.map((item) => (
                 <option key={item.expression} value={item.expression}>
-                  {item.label}
+                  {t(item.label)}
                 </option>
               ))}
-              <option value="custom">自定义 cron</option>
+              <option value="custom">{t('自定义 cron')}</option>
             </Select>
           </Field>
-          <Field label="cron 表达式" htmlFor="schedule-cron" hint={preset === 'custom' ? '标准 5 段 cron，或带秒的 6 段 cron。' : '来自上面的预设，选择「自定义 cron」可直接编辑。'}>
+          <Field
+            label={t('cron 表达式')}
+            htmlFor="schedule-cron"
+            hint={
+              preset === 'custom'
+                ? t('标准 5 段 cron，或带秒的 6 段 cron。')
+                : t('来自上面的预设，选择「自定义 cron」可直接编辑。')
+            }
+          >
             <Input
               id="schedule-cron"
               className="mono"
@@ -222,15 +232,15 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
           </Field>
         </div>
         <div className="cron-preview">
-          <span>时间预览</span>
-          <strong>{effectiveCron ? preview : '请输入 cron 表达式'}</strong>
+          <span>{t('时间预览')}</span>
+          <strong>{effectiveCron ? preview : t('请输入 cron 表达式')}</strong>
           <small>{timezone}</small>
         </div>
         <div className="form-grid cols-2">
           <Field
-            label="随机错峰窗口（分钟）"
+            label={t('随机错峰窗口（分钟）')}
             htmlFor="schedule-random-window"
-            hint="基准时间到点后，每个账号在这个窗口内随机错开执行；0 = 所有账号同时触发（不推荐）。"
+            hint={t('基准时间到点后，每个账号在这个窗口内随机错开执行；0 = 所有账号同时触发（不推荐）。')}
           >
             <Input
               id="schedule-random-window"
@@ -243,41 +253,45 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
             />
           </Field>
           <div className="cron-preview">
-            <span>错峰预览</span>
+            <span>{t('错峰预览')}</span>
             <strong>
               {randomWindow > 0
-                ? `基准时间后 0–${randomWindow} 分钟内随机`
-                : '所有账号在基准时间同时触发'}
+                ? t('基准时间后 0–{minutes} 分钟内随机', { minutes: randomWindow })
+                : t('所有账号在基准时间同时触发')}
             </strong>
-            <small>{randomWindow > 0 ? '每个账号时间不同，实际时间以计划卡片为准' : '推荐设置 30 分钟以上以降低同时触发的风险'}</small>
+            <small>
+              {randomWindow > 0
+                ? t('每个账号时间不同，实际时间以计划卡片为准')
+                : t('推荐设置 30 分钟以上以降低同时触发的风险')}
+            </small>
           </div>
         </div>
         <label className="check-row">
           <input type="checkbox" className="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
           <span>
-            <strong>启用这个计划</strong>
-            <small>停用后保留配置，但不再按时间触发；仍然可以手动点「立即触发」。</small>
+            <strong>{t('启用这个计划')}</strong>
+            <small>{t('停用后保留配置，但不再按时间触发；仍然可以手动点「立即触发」。')}</small>
           </span>
         </label>
 
         <div className="dialog-section">
           <div className="section-line">
             <div>
-              <h3>目标账号</h3>
-              <p>不勾选 = 所有启用且已连接的账号；待人工处理的账号会被自动跳过。</p>
+              <h3>{t('目标账号')}</h3>
+              <p>{t('不勾选 = 所有启用且已连接的账号；待人工处理的账号会被自动跳过。')}</p>
             </div>
             {accountIds.size > 0 ? (
               <button type="button" className="text-link" onClick={() => setAccountIds(new Set())}>
-                改为全部账号
+                {t('改为全部账号')}
               </button>
             ) : null}
           </div>
           {accounts.length === 0 ? (
             <Callout tone="warning">
-              <p>还没有账号，创建计划后要到账号页添加账号才会实际执行。</p>
+              <p>{t('还没有账号，创建计划后要到账号页添加账号才会实际执行。')}</p>
             </Callout>
           ) : (
-            <div className="check-list compact" role="group" aria-label="目标账号">
+            <div className="check-list compact" role="group" aria-label={t('目标账号')}>
               {accounts.map((account) => (
                 <label key={account.id} className="check-card">
                   <input
@@ -290,7 +304,7 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
                     <strong>{account.name}</strong>
                     <small>{account.email}</small>
                   </span>
-                  {!account.enabled ? <span className="muted-note">已停用</span> : null}
+                  {!account.enabled ? <span className="muted-note">{t('已停用')}</span> : null}
                 </label>
               ))}
             </div>
@@ -300,12 +314,12 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
         <div className="dialog-section">
           <div className="section-line">
             <div>
-              <h3>执行任务</h3>
-              <p>不勾选 = 每个账号执行自己启用的任务；勾选后按这里指定的任务执行。</p>
+              <h3>{t('执行任务')}</h3>
+              <p>{t('不勾选 = 每个账号执行自己启用的任务；勾选后按这里指定的任务执行。')}</p>
             </div>
             {taskIds.size > 0 ? (
               <button type="button" className="text-link" onClick={() => setTaskIds(new Set())}>
-                改为账号各自启用的任务
+                {t('改为账号各自启用的任务')}
               </button>
             ) : null}
           </div>

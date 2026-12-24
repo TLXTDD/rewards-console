@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { changePasswordInputSchema, loginInputSchema, setupInputSchema } from '@rewards-console/contracts'
 import type { AppContext } from '../app-context'
+import { serverT } from '../i18n'
 import { parseInput } from '../lib/errors'
 import { conflict } from '../lib/errors'
 
@@ -30,7 +31,9 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
   })
 
   app.post('/api/auth/setup', async (request, reply) => {
-    if (!ctx.auth.setupRequired()) throw conflict('SETUP_COMPLETE', '管理员已经初始化过，请直接登录')
+    if (!ctx.auth.setupRequired()) {
+      throw conflict('SETUP_COMPLETE', serverT('管理员已经初始化过，请直接登录', 'The administrator has already been set up; please sign in'))
+    }
     const input = parseInput(setupInputSchema, request.body)
     const { user, token } = ctx.auth.setup(input.username, input.password)
     setSessionCookie(reply, ctx, token)
@@ -38,7 +41,9 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
   })
 
   app.post('/api/auth/login', async (request, reply) => {
-    if (ctx.auth.setupRequired()) throw conflict('SETUP_REQUIRED', '请先初始化管理员账号')
+    if (ctx.auth.setupRequired()) {
+      throw conflict('SETUP_REQUIRED', serverT('请先初始化管理员账号', 'Please initialize the administrator account first'))
+    }
     const input = parseInput(loginInputSchema, request.body)
     const { user, token } = ctx.auth.login(input.username, input.password, request.ip)
     setSessionCookie(reply, ctx, token)
@@ -52,7 +57,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
   })
 
   app.post('/api/auth/password', async (request, reply) => {
-    if (!request.authUser) throw conflict('UNAUTHORIZED', '请先登录')
+    if (!request.authUser) throw conflict('UNAUTHORIZED', serverT('请先登录', 'Please sign in first'))
     const input = parseInput(changePasswordInputSchema, request.body)
     ctx.auth.changePassword(request.authUser.id, input.currentPassword, input.newPassword)
     ctx.auth.deleteSessionsForUser(request.authUser.id)

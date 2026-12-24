@@ -1,5 +1,6 @@
 import { CalendarCheck2, Gift, ListChecks, Search, ShieldCheck } from 'lucide-react'
 import type { TaskMeta } from '@rewards-console/contracts'
+import { useI18n } from '../i18n'
 import { cn } from '../lib/cn'
 import { Pill } from './ui'
 
@@ -24,23 +25,24 @@ export function TaskGlyph({ taskId, size = 20 }: { taskId: string; size?: number
 }
 
 export function LiveSupportBadge({ support }: { support: TaskMeta['liveSupport'] }) {
+  const { t } = useI18n()
   if (support === 'full') {
     return (
       <Pill tone="success" className="live-support-pill">
-        已适配
+        {t('已适配')}
       </Pill>
     )
   }
   if (support === 'partial') {
     return (
       <Pill tone="warning" className="live-support-pill">
-        部分支持
+        {t('部分支持')}
       </Pill>
     )
   }
   return (
     <Pill tone="muted" className="live-support-pill">
-      未适配
+      {t('未适配')}
     </Pill>
   )
 }

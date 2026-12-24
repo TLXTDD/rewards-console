@@ -1,3 +1,5 @@
+import { t } from '../i18n/core'
+
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -25,10 +27,10 @@ function extractError(payload: unknown): { code: string; message: string } {
     const error = payload.error
     return {
       code: typeof error.code === 'string' ? error.code : 'UNKNOWN_ERROR',
-      message: typeof error.message === 'string' ? error.message : '请求失败',
+      message: typeof error.message === 'string' ? error.message : t('请求失败'),
     }
   }
-  return { code: 'UNKNOWN_ERROR', message: '请求失败，请稍后重试' }
+  return { code: 'UNKNOWN_ERROR', message: t('请求失败，请稍后重试') }
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -46,7 +48,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
-    throw new ApiError(0, 'NETWORK_ERROR', '无法连接管理服务，请确认服务正在运行')
+    throw new ApiError(0, 'NETWORK_ERROR', t('无法连接管理服务，请确认服务正在运行'))
   }
 
   let payload: unknown = null
@@ -64,7 +66,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     if (response.status === 401 && !path.startsWith('/api/auth/')) {
       window.dispatchEvent(new Event('rc:unauthorized'))
     }
-    throw new ApiError(response.status, code, message || `请求失败（HTTP ${response.status}）`)
+    throw new ApiError(response.status, code, message || t('请求失败（HTTP {status}）', { status: response.status }))
   }
 
   return payload as T
@@ -80,5 +82,5 @@ export const api = {
 
 export function getErrorMessage(error: unknown): string {
   if (error instanceof Error) return error.message
-  return '操作没有成功，请稍后重试'
+  return t('操作没有成功，请稍后重试')
 }

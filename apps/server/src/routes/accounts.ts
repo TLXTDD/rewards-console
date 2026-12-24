@@ -5,6 +5,7 @@ import {
   accountUpdateInputSchema,
 } from '@rewards-console/contracts'
 import type { AppContext } from '../app-context'
+import { serverT } from '../i18n'
 import { conflict, parseInput } from '../lib/errors'
 import { getAccountTaskSettings, updateAccountTask } from '../services/task-settings'
 
@@ -54,14 +55,14 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext): vo
   app.post('/api/accounts/:id/connect', async (request) => {
     const { id } = request.params as { id: string }
     const account = ctx.accounts.getDto(id)
-    assertNoActiveRun(ctx, id, '这个账号正在运行任务，请稍候再打开登录窗口')
+    assertNoActiveRun(ctx, id, serverT('这个账号正在运行任务，请稍候再打开登录窗口', 'This account is running tasks; wait before opening the login window'))
     const message = await ctx.liveRuntime.startLogin(account)
     return { account: ctx.accounts.getDto(id), message }
   })
 
   app.post('/api/accounts/:id/disconnect', async (request) => {
     const { id } = request.params as { id: string }
-    assertNoActiveRun(ctx, id, '这个账号正在运行任务，请先取消或等待结束')
+    assertNoActiveRun(ctx, id, serverT('这个账号正在运行任务，请先取消或等待结束', 'This account is running tasks; cancel them or wait for them to finish first'))
     return { account: ctx.accounts.disconnect(id) }
   })
 

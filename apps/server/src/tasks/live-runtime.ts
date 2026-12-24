@@ -3,6 +3,7 @@ import path from 'node:path'
 import { chromium } from 'playwright'
 import type { BrowserContext, Locator, Page } from 'playwright'
 import type { AccountDto } from '@rewards-console/contracts'
+import { serverT } from '../i18n'
 import { AppError, errorMessage } from '../lib/errors'
 import type { AccountsService } from '../services/accounts'
 import type { TaskContext, TaskDefinition, TaskResult } from './types'
@@ -260,13 +261,30 @@ function looksLikeLoginUrl(url: string): boolean {
 function launchHint(message: string, remote: boolean): string {
   if (/Executable doesn't exist|browserType\.launch|playwright.*install/i.test(message)) {
     return remote
-      ? `${message}。请重新构建内置 Chromium 的镜像：docker compose up -d --build；如仍失败，请查看容器日志。`
-      : `${message}。可尝试运行：pnpm --filter @rewards-console/server exec playwright install chromium`
+      ? serverT(
+          `${message}。请重新构建内置 Chromium 的镜像：docker compose up -d --build；如仍失败，请查看容器日志。`,
+          `${message}. Rebuild the image with the bundled Chromium: docker compose up -d --build; if it still fails, check the container logs.`,
+        )
+      : serverT(
+          `${message}。可尝试运行：pnpm --filter @rewards-console/server exec playwright install chromium`,
+          `${message}. Try running: pnpm --filter @rewards-console/server exec playwright install chromium`,
+        )
   }
   if (remote && /Missing X server|DISPLAY|Xvfb|X11/i.test(message)) {
-    return `${message}。请确认容器内的虚拟桌面（Xvfb/noVNC）已启动：docker compose logs rewards-console`
+    return serverT(
+      `${message}。请确认容器内的虚拟桌面（Xvfb/noVNC）已启动：docker compose logs rewards-console`,
+      `${message}. Make sure the virtual desktop (Xvfb/noVNC) in the container is running: docker compose logs rewards-console`,
+    )
   }
   return message
+}
+
+/** 浏览器会话未登录时的统一提示；调用时按当前服务端语言生成。 */
+function loginRequiredMessage(): string {
+  return serverT(
+    '浏览器尚未登录 Microsoft Rewards，请先在账号页点击「连接账号」完成登录。',
+    'The browser is not signed in to Microsoft Rewards. Go to the Accounts page and click "Connect account" to sign in.',
+  )
 }
 
 export interface PlaywrightLiveRuntimeOptions {
@@ -321,15 +339,20 @@ export class PlaywrightLiveRuntime implements LiveRuntime {
       throw new AppError(
         502,
         'LIVE_BROWSER_UNAVAILABLE',
-        `无法启动 Chromium：${launchHint(errorMessage(error), Boolean(this.desktopUrl))}`,
+        serverT(
+          `无法启动 Chromium：${launchHint(errorMessage(error), Boolean(this.desktopUrl))}`,
+          `Unable to start Chromium: ${launchHint(errorMessage(error), Boolean(this.desktopUrl))}`,
+        ),
       )
     }
   }
 
   async createSession(account: AccountDto, runId: string): Promise<LiveRunSession> {
-    if (this.closing) throw new Error('浏览器运行器正在关闭')
+    if (this.closing) throw new Error(serverT('浏览器运行器正在关闭', 'The browser runtime is shutting down'))
     if (this.loginWatchers.has(account.id)) {
-      throw new Error('这个账号的登录窗口还开着，请先完成登录或关闭登录窗口')
+      throw new Error(
+        serverT('这个账号的登录窗口还开着，请先完成登录或关闭登录窗口', 'The login window for this account is still open; finish signing in or close the login window first'),
+      )
     }
     const context = await this.launch(account, this.headless)
     this.contexts.add(context)
@@ -348,11 +371,11 @@ export class PlaywrightLiveRuntime implements LiveRuntime {
    * 一个轻量轮询会等待可读取的 Rewards 面板出现，随后在数据库中把账号标记为已连接。
    */
   async startLogin(account: AccountDto): Promise<string> {
-    if (this.closing) throw new AppError(503, 'LIVE_RUNTIME_CLOSING', '服务正在关闭')
+    if (this.closing) throw new AppError(503, 'LIVE_RUNTIME_CLOSING', serverT('服务正在关闭', 'The service is shutting down'))
     if (this.loginWatchers.has(account.id)) {
       return this.desktopUrl
-        ? '这个账号的登录窗口已经打开，请在远程桌面中完成登录。'
-        : '这个账号的登录窗口已经打开，请在弹出的浏览器里完成登录。'
+        ? serverT('这个账号的登录窗口已经打开，请在远程桌面中完成登录。', 'The login window for this account is already open; complete sign-in on the remote desktop.')
+        : serverT('这个账号的登录窗口已经打开，请在弹出的浏览器里完成登录。', 'The login window for this account is already open; complete sign-in in the browser window that opened.')
     }
     this.loginWatchers.add(account.id)
     let context: BrowserContext
@@ -398,11 +421,20 @@ export class PlaywrightLiveRuntime implements LiveRuntime {
       throw error
     }
     const autoHint = willAutoLogin
-      ? '已保存密码，会自动尝试登录；如出现验证码或二次验证请在窗口中手动完成'
-      : '请在 Chromium 窗口中完成 Microsoft 登录'
+      ? serverT(
+          '已保存密码，会自动尝试登录；如出现验证码或二次验证请在窗口中手动完成',
+          'A saved password is available, so automatic sign-in will be attempted; if a captcha or two-step verification appears, complete it manually in the window',
+        )
+      : serverT('请在 Chromium 窗口中完成 Microsoft 登录', 'Complete Microsoft sign-in in the Chromium window')
     return this.desktopUrl
-      ? `登录窗口已在远程桌面中打开；${autoHint}。登录成功后账号会自动变为已连接。`
-      : `本机浏览器已打开；${autoHint}。登录成功后账号会自动变为已连接。`
+      ? serverT(
+          `登录窗口已在远程桌面中打开；${autoHint}。登录成功后账号会自动变为已连接。`,
+          `The login window has opened on the remote desktop; ${autoHint}. The account will automatically become connected after you sign in.`,
+        )
+      : serverT(
+          `本机浏览器已打开；${autoHint}。登录成功后账号会自动变为已连接。`,
+          `The local browser has opened; ${autoHint}. The account will automatically become connected after you sign in.`,
+        )
   }
 
   private async clickSubmit(page: Page): Promise<boolean> {
@@ -510,7 +542,10 @@ export class PlaywrightLiveRuntime implements LiveRuntime {
         this.opts.accounts.setSessionState(
           account.id,
           'connected',
-          `${this.desktopUrl ? '远程桌面 Chromium' : 'Chromium 浏览器'}登录成功，当前可用积分 ${points}`,
+          serverT(
+            `${this.desktopUrl ? '远程桌面 Chromium' : 'Chromium 浏览器'}登录成功，当前可用积分 ${points}`,
+            `Signed in with ${this.desktopUrl ? 'remote desktop Chromium' : 'Chromium'}; current available points: ${points}`,
+          ),
           { checkedNow: true },
         )
         console.info(`[浏览器] 账号 ${maskAccountLabel(account)} 登录成功，可用积分 ${points}`)
@@ -605,14 +640,14 @@ class PlaywrightLiveSession implements LiveRunSession {
 
   private async ensureReady(ctx: TaskContext): Promise<TaskResult | null> {
     if (this.verified) return null
-    ctx.log('info', '打开 Microsoft Rewards，检查浏览器会话…')
+    ctx.log('info', serverT('打开 Microsoft Rewards，检查浏览器会话…', 'Opening Microsoft Rewards and checking the browser session…'))
     try {
       await this.page.goto(REWARDS_HOME, { waitUntil: 'domcontentloaded', timeout: 60_000 })
     } catch (error) {
       return {
         status: 'failed',
         code: 'LIVE_NAVIGATION_FAILED',
-        message: `无法打开 Microsoft Rewards：${errorMessage(error)}`,
+        message: serverT(`无法打开 Microsoft Rewards：${errorMessage(error)}`, `Unable to open Microsoft Rewards: ${errorMessage(error)}`),
       }
     }
     await ctx.sleep(1000)
@@ -620,7 +655,7 @@ class PlaywrightLiveSession implements LiveRunSession {
       return {
         status: 'needs_human',
         reason: 'login',
-        message: '浏览器尚未登录 Microsoft Rewards，请先在账号页点击「连接账号」完成登录。',
+        message: loginRequiredMessage(),
       }
     }
     let points: number | null = null
@@ -639,13 +674,16 @@ class PlaywrightLiveSession implements LiveRunSession {
       return {
         status: 'needs_human',
         reason: 'login',
-        message: '浏览器尚未登录 Microsoft Rewards，请先在账号页点击「连接账号」完成登录。',
+        message: loginRequiredMessage(),
       }
     }
     return {
       status: 'failed',
       code: 'LIVE_DASHBOARD_UNAVAILABLE',
-      message: '无法读取 Microsoft Rewards 面板数据，可能是登录失效或站点已改版。请手动检查登录状态。',
+      message: serverT(
+        '无法读取 Microsoft Rewards 面板数据，可能是登录失效或站点已改版。请手动检查登录状态。',
+        'Unable to read Microsoft Rewards dashboard data. Your session may have expired or the site may have changed. Please check your sign-in status manually.',
+      ),
     }
   }
 
@@ -654,7 +692,7 @@ class PlaywrightLiveSession implements LiveRunSession {
     return {
       status: 'needs_human',
       reason: 'login',
-      message: '浏览器尚未登录 Microsoft Rewards，请先在账号页点击「连接账号」完成登录。',
+      message: loginRequiredMessage(),
     }
   }
 
@@ -744,7 +782,7 @@ class PlaywrightLiveSession implements LiveRunSession {
       ])
       popup = newPage
     } catch (error) {
-      ctx.log('warn', `点击每日活动卡片失败：${errorMessage(error)}`)
+      ctx.log('warn', serverT(`点击每日活动卡片失败：${errorMessage(error)}`, `Failed to click the daily activity card: ${errorMessage(error)}`))
       return false
     }
     if (popup) {
@@ -772,9 +810,13 @@ class PlaywrightLiveSession implements LiveRunSession {
       const pending = cards.find((card) => !card.completed && !attempted.has(card.text))
       if (!pending) break
       attempted.add(pending.text)
+      const completedCards = cards.length - cards.filter((card) => !card.completed).length
       ctx.log(
         'info',
-        `点击未完成的每日活动（${cards.length - cards.filter((card) => !card.completed).length}/${cards.length} 已完成）：${pending.text.slice(0, 60)}`,
+        serverT(
+          `点击未完成的每日活动（${completedCards}/${cards.length} 已完成）：${pending.text.slice(0, 60)}`,
+          `Clicking an unfinished daily activity (${completedCards}/${cards.length} completed): ${pending.text.slice(0, 60)}`,
+        ),
       )
       const ok = await this.clickDailyCard(pending.index, ctx)
       if (!ok) break
@@ -795,7 +837,7 @@ class PlaywrightLiveSession implements LiveRunSession {
   private async performSearches(ctx: TaskContext, count: number): Promise<number> {
     let completed = 0
     for (let index = 0; index < count; index += 1) {
-      if (ctx.signal.aborted) throw new Error('运行已取消')
+      if (ctx.signal.aborted) throw new Error(serverT('运行已取消', 'Run cancelled'))
       const topic = SEARCH_TOPICS[index % SEARCH_TOPICS.length]!
       let searchPage: Page | null = null
       try {
@@ -827,7 +869,7 @@ class PlaywrightLiveSession implements LiveRunSession {
         await ctx.sleep(1200)
         const input = searchPage.locator('textarea[name="q"], input[name="q"], #sb_form_q').first()
         if ((await input.count()) === 0) {
-          ctx.log('warn', '没有找到必应搜索框，无法完成搜索打卡')
+          ctx.log('warn', serverT('没有找到必应搜索框，无法完成搜索打卡', 'Bing search box not found; cannot complete the search check-in'))
           await searchPage.close().catch(() => {})
           continue
         }
@@ -836,11 +878,11 @@ class PlaywrightLiveSession implements LiveRunSession {
         await searchPage.waitForLoadState('domcontentloaded', { timeout: 30_000 }).catch(() => {})
         await ctx.sleep(2500)
         completed += 1
-        ctx.log('info', `必应搜索打卡 ${completed}/${count} · 「${topic}」`)
+        ctx.log('info', serverT(`必应搜索打卡 ${completed}/${count} · 「${topic}」`, `Bing search check-in ${completed}/${count} · "${topic}"`))
         await searchPage.close().catch(() => {})
         await ctx.sleep(1000)
       } catch (error) {
-        ctx.log('warn', `第 ${index + 1} 次搜索未完成：${errorMessage(error)}`)
+        ctx.log('warn', serverT(`第 ${index + 1} 次搜索未完成：${errorMessage(error)}`, `Search attempt ${index + 1} did not complete: ${errorMessage(error)}`))
         if (searchPage && searchPage !== this.page) await searchPage.close().catch(() => {})
       }
       if (index < count - 1) await ctx.sleep(2000)
@@ -881,7 +923,7 @@ class PlaywrightLiveSession implements LiveRunSession {
   /** 必应首页小测验：依次选第一个选项并继续，直到出现结果页；不依赖题目答案。 */
   private async completeQuizPage(page: Page, ctx: TaskContext): Promise<void> {
     for (let round = 0; round < 16; round += 1) {
-      if (ctx.signal.aborted) throw new Error('运行已取消')
+      if (ctx.signal.aborted) throw new Error(serverT('运行已取消', 'Run cancelled'))
       await ctx.sleep(700)
       const option = page
         .locator('a.acf-button-standard__link, button.acf-button-standard__link')
@@ -919,7 +961,7 @@ class PlaywrightLiveSession implements LiveRunSession {
       ])
       popup = newPage
     } catch (error) {
-      ctx.log('warn', `点击日常任务卡片失败：${errorMessage(error)}`)
+      ctx.log('warn', serverT(`点击日常任务卡片失败：${errorMessage(error)}`, `Failed to click a daily task card: ${errorMessage(error)}`))
       return false
     }
     if (!popup) {
@@ -950,16 +992,25 @@ class PlaywrightLiveSession implements LiveRunSession {
     if (beforeTasks && beforeTasks.total === 0) {
       return {
         status: 'success',
-        message: '今日没有日常任务（0/0），无需执行',
+        message: serverT('今日没有日常任务（0/0），无需执行', 'No daily tasks today (0/0); nothing to do'),
         pointsSnapshot: beforePoints !== null ? { available: beforePoints } : undefined,
         detail: { live: true, skipped: true, dailyTasks: beforeTasks },
       }
     }
     if (beforeTasks && beforeTasks.total > 0 && beforeTasks.done >= beforeTasks.total) {
-      ctx.log('info', `面板显示今日日常任务已完成（${beforeTasks.done}/${beforeTasks.total}），跳过重复点击`)
+      ctx.log(
+        'info',
+        serverT(
+          `面板显示今日日常任务已完成（${beforeTasks.done}/${beforeTasks.total}），跳过重复点击`,
+          `Dashboard shows today's daily tasks are complete (${beforeTasks.done}/${beforeTasks.total}); skipping duplicate clicks`,
+        ),
+      )
       return {
         status: 'success',
-        message: `今日日常任务已完成（${beforeTasks.done}/${beforeTasks.total}），无需重复点击`,
+        message: serverT(
+          `今日日常任务已完成（${beforeTasks.done}/${beforeTasks.total}），无需重复点击`,
+          `Today's daily tasks are already complete (${beforeTasks.done}/${beforeTasks.total}); no need to click again`,
+        ),
         pointsSnapshot: beforePoints !== null ? { available: beforePoints } : undefined,
         detail: { live: true, skipped: true, dailyTasks: beforeTasks },
       }
@@ -969,7 +1020,10 @@ class PlaywrightLiveSession implements LiveRunSession {
       return {
         status: 'failed',
         code: 'LIVE_DAILY_TASKS_NOT_FOUND',
-        message: '没有在 Rewards 面板找到「日常任务」卡片或进度；可能页面改版、账号地区不支持或今日没有日常任务。',
+        message: serverT(
+          '没有在 Rewards 面板找到「日常任务」卡片或进度；可能页面改版、账号地区不支持或今日没有日常任务。',
+          'No "Daily tasks" cards or progress found on the Rewards dashboard. The page may have changed, the task may not be available in this account\'s region, or there may be no daily tasks today.',
+        ),
         detail: { live: true },
       }
     }
@@ -980,9 +1034,13 @@ class PlaywrightLiveSession implements LiveRunSession {
       const pending = cards.find((card) => !card.completed && !attempted.has(card.text))
       if (!pending) break
       attempted.add(pending.text)
+      const completedCards = cards.filter((card) => card.completed).length
       ctx.log(
         'info',
-        `发现未完成的日常任务（${cards.filter((card) => card.completed).length}/${cards.length} 已完成）：${pending.text.slice(0, 70)}`,
+        serverT(
+          `发现未完成的日常任务（${completedCards}/${cards.length} 已完成）：${pending.text.slice(0, 70)}`,
+          `Found an unfinished daily task (${completedCards}/${cards.length} completed): ${pending.text.slice(0, 70)}`,
+        ),
       )
       const ok = await this.completeDailyTaskCard(pending.index, ctx)
       if (ok) clicked += 1
@@ -998,17 +1056,26 @@ class PlaywrightLiveSession implements LiveRunSession {
     if (dailyTasks && dailyTasks.total === 0) {
       return {
         status: 'success',
-        message: '今日没有日常任务（0/0），无需执行',
+        message: serverT('今日没有日常任务（0/0），无需执行', 'No daily tasks today (0/0); nothing to do'),
         pointsSnapshot: pointsAfter !== null ? { available: pointsAfter } : undefined,
         detail: { live: true, clicked, dailyTasks },
       }
     }
     if (dailyTasks && dailyTasks.total > 0 && dailyTasks.done >= dailyTasks.total) {
-      const suffix = delta !== null && delta > 0 ? `，+${delta} 积分` : ''
-      ctx.log('success', `日常任务已完成 ${dailyTasks.done}/${dailyTasks.total}${suffix}`)
+      const suffix = delta !== null && delta > 0 ? serverT(`，+${delta} 积分`, `, +${delta} ${delta === 1 ? 'point' : 'points'}`) : ''
+      ctx.log(
+        'success',
+        serverT(
+          `日常任务已完成 ${dailyTasks.done}/${dailyTasks.total}${suffix}`,
+          `Daily tasks completed ${dailyTasks.done}/${dailyTasks.total}${suffix}`,
+        ),
+      )
       return {
         status: 'success',
-        message: `日常任务已完成 ${dailyTasks.done}/${dailyTasks.total}${suffix}`,
+        message: serverT(
+          `日常任务已完成 ${dailyTasks.done}/${dailyTasks.total}${suffix}`,
+          `Daily tasks completed ${dailyTasks.done}/${dailyTasks.total}${suffix}`,
+        ),
         pointsSnapshot: pointsAfter !== null ? { available: pointsAfter } : undefined,
         detail: { live: true, clicked, dailyTasks, pointsDelta: delta },
       }
@@ -1016,7 +1083,10 @@ class PlaywrightLiveSession implements LiveRunSession {
     if (clicked > 0 || (beforeTasks && dailyTasks && dailyTasks.done > beforeTasks.done)) {
       return {
         status: 'partial',
-        message: `已完成部分日常任务（${dailyTasks ? `${dailyTasks.done}/${dailyTasks.total}` : '未知'}），仍有未完成项；可稍后重跑本任务继续处理。`,
+        message: serverT(
+          `已完成部分日常任务（${dailyTasks ? `${dailyTasks.done}/${dailyTasks.total}` : '未知'}），仍有未完成项；可稍后重跑本任务继续处理。`,
+          `Some daily tasks were completed (${dailyTasks ? `${dailyTasks.done}/${dailyTasks.total}` : 'unknown'}), but some remain; rerun this task later to continue.`,
+        ),
         pointsSnapshot: pointsAfter !== null ? { available: pointsAfter } : undefined,
         detail: { live: true, clicked, dailyTasks, pointsDelta: delta },
       }
@@ -1024,7 +1094,10 @@ class PlaywrightLiveSession implements LiveRunSession {
     return {
       status: 'failed',
       code: 'LIVE_DAILY_TASKS_FAILED',
-      message: `未能完成日常任务${dailyTasks ? `（当前 ${dailyTasks.done}/${dailyTasks.total}）` : ''}；请检查页面或手动处理。`,
+      message: serverT(
+        `未能完成日常任务${dailyTasks ? `（当前 ${dailyTasks.done}/${dailyTasks.total}）` : ''}；请检查页面或手动处理。`,
+        `Unable to complete the daily tasks${dailyTasks ? ` (currently ${dailyTasks.done}/${dailyTasks.total})` : ''}; check the page or handle them manually.`,
+      ),
       detail: { live: true, clicked, dailyTasks },
     }
   }
@@ -1036,16 +1109,31 @@ class PlaywrightLiveSession implements LiveRunSession {
     const beforeDaily = before.progress.daily
     const beforePoints = before.points ?? this.availablePoints
     if (beforeDaily && beforeDaily.total > 0 && beforeDaily.done >= beforeDaily.total) {
-      ctx.log('info', `面板显示今日每日活动已完成（${beforeDaily.done}/${beforeDaily.total}），跳过重复点击`)
+      ctx.log(
+        'info',
+        serverT(
+          `面板显示今日每日活动已完成（${beforeDaily.done}/${beforeDaily.total}），跳过重复点击`,
+          `Dashboard shows today's daily activities are complete (${beforeDaily.done}/${beforeDaily.total}); skipping duplicate clicks`,
+        ),
+      )
       return {
         status: 'success',
-        message: `今日每日活动已完成（${beforeDaily.done}/${beforeDaily.total}），无需重复点击`,
+        message: serverT(
+          `今日每日活动已完成（${beforeDaily.done}/${beforeDaily.total}），无需重复点击`,
+          `Today's daily activities are already complete (${beforeDaily.done}/${beforeDaily.total}); no need to click again`,
+        ),
         pointsSnapshot: beforePoints !== null ? { available: beforePoints } : undefined,
         detail: { live: true, skipped: true, daily: beforeDaily },
       }
     }
 
-    ctx.log('info', `当前每日活动进度：${beforeDaily ? `${beforeDaily.done}/${beforeDaily.total}` : '未读取到'}，开始点击未完成卡片`)
+    ctx.log(
+      'info',
+      serverT(
+        `当前每日活动进度：${beforeDaily ? `${beforeDaily.done}/${beforeDaily.total}` : '未读取到'}，开始点击未完成卡片`,
+        `Current daily activity progress: ${beforeDaily ? `${beforeDaily.done}/${beforeDaily.total}` : 'not available'}; starting to click unfinished cards`,
+      ),
+    )
     const outcome = await this.completeDailyActivities(ctx)
     if (looksLikeLoginUrl(this.page.url())) {
       const login = this.loginBlocked()
@@ -1055,7 +1143,10 @@ class PlaywrightLiveSession implements LiveRunSession {
       return {
         status: 'failed',
         code: 'LIVE_DAILY_ACTIVITY_NOT_FOUND',
-        message: '没有在 Rewards 面板找到「每日活动」卡片或进度；可能页面改版、账号地区不支持或今日没有活动。',
+        message: serverT(
+          '没有在 Rewards 面板找到「每日活动」卡片或进度；可能页面改版、账号地区不支持或今日没有活动。',
+          'No "Daily activities" cards or progress found on the Rewards dashboard. The page may have changed, the task may not be available in this account\'s region, or there may be no activities today.',
+        ),
         detail: { live: true, outcome },
       }
     }
@@ -1069,20 +1160,32 @@ class PlaywrightLiveSession implements LiveRunSession {
     const pointsAfter = (await this.readDashboardPoints(ctx)) ?? after.points
     const delta = beforePoints !== null && pointsAfter !== null ? pointsAfter - beforePoints : null
     if (daily && daily.total > 0 && daily.done >= daily.total) {
-      const suffix = delta !== null && delta > 0 ? `，+${delta} 积分` : ''
-      ctx.log('success', `每日活动已完成 ${daily.done}/${daily.total} 项${suffix}`)
+      const suffix = delta !== null && delta > 0 ? serverT(`，+${delta} 积分`, `, +${delta} ${delta === 1 ? 'point' : 'points'}`) : ''
+      ctx.log(
+        'success',
+        serverT(
+          `每日活动已完成 ${daily.done}/${daily.total} 项${suffix}`,
+          `Daily activities completed: ${daily.done}/${daily.total}${suffix}`,
+        ),
+      )
       return {
         status: 'success',
-        message: `每日活动已完成 ${daily.done}/${daily.total} 项${suffix}`,
+        message: serverT(
+          `每日活动已完成 ${daily.done}/${daily.total} 项${suffix}`,
+          `Daily activities completed: ${daily.done}/${daily.total}${suffix}`,
+        ),
         pointsSnapshot: pointsAfter !== null ? { available: pointsAfter } : undefined,
         detail: { live: true, clicked: outcome.clicked, daily, pointsDelta: delta },
       }
     }
     if (outcome.cardsBefore > 0 && outcome.completedAfter >= outcome.cardsBefore) {
-      const suffix = delta !== null && delta > 0 ? `，+${delta} 积分` : ''
+      const suffix = delta !== null && delta > 0 ? serverT(`，+${delta} 积分`, `, +${delta} ${delta === 1 ? 'point' : 'points'}`) : ''
       return {
         status: 'success',
-        message: `每日活动卡片已全部完成（${outcome.completedAfter}/${outcome.cardsBefore}）${suffix}`,
+        message: serverT(
+          `每日活动卡片已全部完成（${outcome.completedAfter}/${outcome.cardsBefore}）${suffix}`,
+          `All daily activity cards are complete (${outcome.completedAfter}/${outcome.cardsBefore})${suffix}`,
+        ),
         pointsSnapshot: pointsAfter !== null ? { available: pointsAfter } : undefined,
         detail: { live: true, clicked: outcome.clicked, outcome, daily, pointsDelta: delta },
       }
@@ -1090,7 +1193,10 @@ class PlaywrightLiveSession implements LiveRunSession {
     if (outcome.clicked > 0) {
       return {
         status: 'partial',
-        message: `已点击 ${outcome.clicked} 个每日活动卡片，但面板进度为 ${daily ? `${daily.done}/${daily.total}` : '未知'}；请稍后刷新确认。`,
+        message: serverT(
+          `已点击 ${outcome.clicked} 个每日活动卡片，但面板进度为 ${daily ? `${daily.done}/${daily.total}` : '未知'}；请稍后刷新确认。`,
+          `Clicked ${outcome.clicked} daily activity ${outcome.clicked === 1 ? 'card' : 'cards'}, but the dashboard shows ${daily ? `${daily.done}/${daily.total}` : 'unknown'}; refresh later to confirm.`,
+        ),
         pointsSnapshot: pointsAfter !== null ? { available: pointsAfter } : undefined,
         detail: { live: true, clicked: outcome.clicked, outcome, daily, pointsDelta: delta },
       }
@@ -1098,7 +1204,10 @@ class PlaywrightLiveSession implements LiveRunSession {
     return {
       status: 'failed',
       code: 'LIVE_DAILY_ACTIVITY_FAILED',
-      message: `未能完成每日活动${daily ? `（当前 ${daily.done}/${daily.total}）` : ''}；请检查页面或手动处理。`,
+      message: serverT(
+        `未能完成每日活动${daily ? `（当前 ${daily.done}/${daily.total}）` : ''}；请检查页面或手动处理。`,
+        `Unable to complete the daily activities${daily ? ` (currently ${daily.done}/${daily.total})` : ''}; check the page or handle them manually.`,
+      ),
       detail: { live: true, outcome, daily },
     }
   }
@@ -1111,10 +1220,19 @@ class PlaywrightLiveSession implements LiveRunSession {
     const searchBefore = before.progress.search
     const beforePoints = before.points ?? this.availablePoints
     if (searchBefore && searchBefore.total > 0 && searchBefore.done >= searchBefore.total) {
-      ctx.log('info', `面板显示今日必应搜索打卡已完成（${searchBefore.done}/${searchBefore.total}），跳过重复搜索`)
+      ctx.log(
+        'info',
+        serverT(
+          `面板显示今日必应搜索打卡已完成（${searchBefore.done}/${searchBefore.total}），跳过重复搜索`,
+          `Dashboard shows today's Bing search check-in is complete (${searchBefore.done}/${searchBefore.total}); skipping duplicate searches`,
+        ),
+      )
       return {
         status: 'success',
-        message: `今日必应搜索打卡已完成（${searchBefore.done}/${searchBefore.total}），无需再搜索`,
+        message: serverT(
+          `今日必应搜索打卡已完成（${searchBefore.done}/${searchBefore.total}），无需再搜索`,
+          `Today's Bing search check-in is already complete (${searchBefore.done}/${searchBefore.total}); no more searches needed`,
+        ),
         pointsSnapshot: beforePoints !== null ? { available: beforePoints } : undefined,
         detail: { live: true, skipped: true, search: searchBefore },
       }
@@ -1123,20 +1241,29 @@ class PlaywrightLiveSession implements LiveRunSession {
       return {
         status: 'failed',
         code: 'LIVE_SEARCH_DISABLED',
-        message: '搜索次数配置为 0，未执行搜索；请把「每日搜索次数（桌面端）」设为至少 1 次。',
+        message: serverT(
+          '搜索次数配置为 0，未执行搜索；请把「每日搜索次数（桌面端）」设为至少 1 次。',
+          'Search count is set to 0, so no searches were run; set "Daily searches (desktop)" to at least 1.',
+        ),
       }
     }
 
     ctx.log(
       'info',
-      `当前必应搜索打卡进度 ${searchBefore ? `${searchBefore.done}/${searchBefore.total}` : '未读取到'}；本次执行 ${count} 次桌面搜索`,
+      serverT(
+        `当前必应搜索打卡进度 ${searchBefore ? `${searchBefore.done}/${searchBefore.total}` : '未读取到'}；本次执行 ${count} 次桌面搜索`,
+        `Current Bing search check-in progress: ${searchBefore ? `${searchBefore.done}/${searchBefore.total}` : 'not available'}; running ${count} desktop ${count === 1 ? 'search' : 'searches'} this time`,
+      ),
     )
     const completed = await this.performSearches(ctx, count)
     if (completed === 0) {
       return {
         status: 'failed',
         code: 'LIVE_SEARCH_FAILED',
-        message: '必应搜索没能完成，请检查网络和登录状态。',
+        message: serverT(
+          '必应搜索没能完成，请检查网络和登录状态。',
+          'Bing searches could not be completed; check your network connection and sign-in status.',
+        ),
         detail: { live: true, completed },
       }
     }
@@ -1146,11 +1273,20 @@ class PlaywrightLiveSession implements LiveRunSession {
     const pointsAfter = (await this.readDashboardPoints(ctx)) ?? after.points
     const delta = beforePoints !== null && pointsAfter !== null ? pointsAfter - beforePoints : null
     if (searchAfter && searchAfter.total > 0 && searchAfter.done >= searchAfter.total) {
-      const suffix = delta !== null && delta > 0 ? `，+${delta} 积分` : ''
-      ctx.log('success', `今日必应搜索打卡已完成（${searchAfter.done}/${searchAfter.total}）`)
+      const suffix = delta !== null && delta > 0 ? serverT(`，+${delta} 积分`, `, +${delta} ${delta === 1 ? 'point' : 'points'}`) : ''
+      ctx.log(
+        'success',
+        serverT(
+          `今日必应搜索打卡已完成（${searchAfter.done}/${searchAfter.total}）`,
+          `Today's Bing search check-in is complete (${searchAfter.done}/${searchAfter.total})`,
+        ),
+      )
       return {
         status: 'success',
-        message: `完成 ${completed} 次必应搜索，今日搜索打卡已完成（${searchAfter.done}/${searchAfter.total}）${suffix}`,
+        message: serverT(
+          `完成 ${completed} 次必应搜索，今日搜索打卡已完成（${searchAfter.done}/${searchAfter.total}）${suffix}`,
+          `Completed ${completed} Bing ${completed === 1 ? 'search' : 'searches'}; today's search check-in is complete (${searchAfter.done}/${searchAfter.total})${suffix}`,
+        ),
         pointsSnapshot: pointsAfter !== null ? { available: pointsAfter } : undefined,
         detail: { live: true, completed, search: searchAfter, pointsDelta: delta },
       }
@@ -1158,14 +1294,20 @@ class PlaywrightLiveSession implements LiveRunSession {
     if (!searchAfter) {
       return {
         status: 'partial',
-        message: `已完成 ${completed} 次必应搜索，但无法读取「搜索 1/1」进度；请稍后刷新 Rewards 面板确认。`,
+        message: serverT(
+          `已完成 ${completed} 次必应搜索，但无法读取「搜索 1/1」进度；请稍后刷新 Rewards 面板确认。`,
+          `Completed ${completed} Bing ${completed === 1 ? 'search' : 'searches'}, but could not read the "Search 1/1" progress; refresh the Rewards dashboard later to confirm.`,
+        ),
         pointsSnapshot: pointsAfter !== null ? { available: pointsAfter } : undefined,
         detail: { live: true, completed, search: searchBefore, pointsDelta: delta },
       }
     }
     return {
       status: 'partial',
-      message: `已通过 Rewards「立即搜索」完成 ${completed} 次必应搜索，但面板仍显示搜索打卡 ${searchAfter.done}/${searchAfter.total}（Rewards 进度可能延迟更新）；请稍后重跑本任务确认，不会重复刷搜索。`,
+      message: serverT(
+        `已通过 Rewards「立即搜索」完成 ${completed} 次必应搜索，但面板仍显示搜索打卡 ${searchAfter.done}/${searchAfter.total}（Rewards 进度可能延迟更新）；请稍后重跑本任务确认，不会重复刷搜索。`,
+        `Completed ${completed} Bing ${completed === 1 ? 'search' : 'searches'} via Rewards "Search now", but the dashboard still shows search check-in progress ${searchAfter.done}/${searchAfter.total} (Rewards progress may update with a delay); rerun this task later to confirm; avoid repeating searches.`,
+      ),
       pointsSnapshot: pointsAfter !== null ? { available: pointsAfter } : undefined,
       detail: { live: true, completed, search: searchAfter, pointsDelta: delta },
     }
@@ -1179,26 +1321,53 @@ class PlaywrightLiveSession implements LiveRunSession {
       return {
         status: 'failed',
         code: 'LIVE_PROGRESS_UNAVAILABLE',
-        message: '无法读取「活动」或「连续打卡任务」的进度，可能页面已改版；请手动检查 Rewards 面板。',
+        message: serverT(
+          '无法读取「活动」或「连续打卡任务」的进度，可能页面已改版；请手动检查 Rewards 面板。',
+          'Unable to read progress for "Activities" or "Streak tasks"; the page may have changed. Please check the Rewards dashboard manually.',
+        ),
         detail: { live: true },
       }
     }
     const beforePoints = before.points ?? this.availablePoints
     let didSearch = 0
     if (!before.progress.search || before.progress.search.done < before.progress.search.total) {
-      ctx.log('info', '「活动」中的必应搜索打卡尚未完成，补做 1 次必应搜索')
+      ctx.log(
+        'info',
+        serverT(
+          '「活动」中的必应搜索打卡尚未完成，补做 1 次必应搜索',
+          'The Bing search check-in in "Activities" is not complete yet; performing 1 Bing search',
+        ),
+      )
       didSearch = await this.performSearches(ctx, 1)
       await ctx.sleep(2000)
     } else {
-      ctx.log('info', `必应搜索打卡已完成（${before.progress.search.done}/${before.progress.search.total}）`)
+      ctx.log(
+        'info',
+        serverT(
+          `必应搜索打卡已完成（${before.progress.search.done}/${before.progress.search.total}）`,
+          `Bing search check-in is complete (${before.progress.search.done}/${before.progress.search.total})`,
+        ),
+      )
     }
     const afterSearch = await this.readEarn(ctx, (p) => Boolean(p.search && p.search.done >= p.search.total) || !p.search)
     let dailyOutcome: DailyOutcome | null = null
     if (!afterSearch.progress.daily || afterSearch.progress.daily.done < afterSearch.progress.daily.total) {
-      ctx.log('info', '「活动」中的每日活动尚未全部完成，补做未完成的每日活动卡片')
+      ctx.log(
+        'info',
+        serverT(
+          '「活动」中的每日活动尚未全部完成，补做未完成的每日活动卡片',
+          'Not all daily activities in "Activities" are complete; finishing the remaining daily activity cards',
+        ),
+      )
       dailyOutcome = await this.completeDailyActivities(ctx)
     } else {
-      ctx.log('info', `每日活动已完成（${afterSearch.progress.daily.done}/${afterSearch.progress.daily.total}）`)
+      ctx.log(
+        'info',
+        serverT(
+          `每日活动已完成（${afterSearch.progress.daily.done}/${afterSearch.progress.daily.total}）`,
+          `Daily activities are complete (${afterSearch.progress.daily.done}/${afterSearch.progress.daily.total})`,
+        ),
+      )
     }
     const after = await this.readEarn(ctx)
     const search = after.progress.search
@@ -1208,21 +1377,47 @@ class PlaywrightLiveSession implements LiveRunSession {
     const dailyOk = daily ? daily.done >= daily.total : true
     const manual: string[] = []
     if (!mobile || mobile.done < mobile.total) {
-      manual.push(mobile ? `移动应用签到 ${mobile.done}/${mobile.total}（需在 Bing 手机 App 内签到）` : '移动应用签到（需在 Bing 手机 App 内签到）')
+      manual.push(
+        mobile
+          ? serverT(
+              `移动应用签到 ${mobile.done}/${mobile.total}（需在 Bing 手机 App 内签到）`,
+              `Mobile app check-in ${mobile.done}/${mobile.total} (must be done in the Bing mobile app)`,
+            )
+          : serverT('移动应用签到（需在 Bing 手机 App 内签到）', 'Mobile app check-in (must be done in the Bing mobile app)'),
+      )
     }
-    manual.push('Edge 浏览打卡（需在 Edge 中激活）')
+    manual.push(serverT('Edge 浏览打卡（需在 Edge 中激活）', 'Edge browsing check-in (must be activated in Edge)'))
     const parts: string[] = []
-    if (search) parts.push(`必应搜索 ${search.done}/${search.total}`)
-    if (daily) parts.push(`每日活动 ${daily.done}/${daily.total}`)
-    if (mobile) parts.push(`移动应用签到 ${mobile.done}/${mobile.total}`)
-    const manualNote = `；${manual.join('、')} 需在对应应用中手动完成`
+    if (search) {
+      parts.push(serverT(`必应搜索 ${search.done}/${search.total}`, `Bing search ${search.done}/${search.total}`))
+    }
+    if (daily) {
+      parts.push(serverT(`每日活动 ${daily.done}/${daily.total}`, `Daily activities ${daily.done}/${daily.total}`))
+    }
+    if (mobile) {
+      parts.push(serverT(`移动应用签到 ${mobile.done}/${mobile.total}`, `Mobile app check-in ${mobile.done}/${mobile.total}`))
+    }
+    const manualNote = serverT(
+      `；${manual.join('、')} 需在对应应用中手动完成`,
+      `; manual steps required: ${manual.join('; ')}`,
+    )
+    const partsText = parts.join(serverT('，', ', '))
     const pointsAfter = (await this.readDashboardPoints(ctx)) ?? after.points
     const delta = beforePoints !== null && pointsAfter !== null ? pointsAfter - beforePoints : null
     if (searchOk && dailyOk) {
-      ctx.log('success', `网页可完成的打卡已核对：${parts.join('，') || '无进度数据'}${manualNote}`)
+      ctx.log(
+        'success',
+        serverT(
+          `网页可完成的打卡已核对：${partsText || '无进度数据'}${manualNote}`,
+          `Web-completable check-ins verified: ${partsText || 'no progress data'}${manualNote}`,
+        ),
+      )
       return {
         status: 'success',
-        message: `活动与连续打卡：${parts.length ? parts.join('，') : '网页可完成项已完成'}${manualNote}`,
+        message: serverT(
+          `活动与连续打卡：${parts.length ? partsText : '网页可完成项已完成'}${manualNote}`,
+          `Activities & streaks: ${parts.length ? partsText : 'web-completable items are done'}${manualNote}`,
+        ),
         pointsSnapshot: pointsAfter !== null ? { available: pointsAfter } : undefined,
         detail: {
           live: true,
@@ -1238,7 +1433,10 @@ class PlaywrightLiveSession implements LiveRunSession {
     }
     return {
       status: 'partial',
-      message: `活动进度尚未全部完成：${parts.join('，') || '未能读取进度'}${manualNote}`,
+      message: serverT(
+        `活动进度尚未全部完成：${partsText || '未能读取进度'}${manualNote}`,
+        `Activity progress is not fully complete: ${partsText || 'unable to read progress'}${manualNote}`,
+      ),
       pointsSnapshot: pointsAfter !== null ? { available: pointsAfter } : undefined,
       detail: {
         live: true,
@@ -1260,17 +1458,23 @@ class PlaywrightLiveSession implements LiveRunSession {
     if (definition.id === 'session.check') {
       const points = this.availablePoints ?? (await this.refreshPoints())
       if (points !== null) {
-        ctx.log('success', `会话有效，当前可用积分为 ${points}（真实面板）`)
+        ctx.log(
+          'success',
+          serverT(
+            `会话有效，当前可用积分为 ${points}（真实面板）`,
+            `Session is valid; current available points: ${points} (live dashboard)`,
+          ),
+        )
         return {
           status: 'success',
-          message: '会话体检通过（浏览器）',
+          message: serverT('会话体检通过（浏览器）', 'Session check passed (browser)'),
           pointsSnapshot: { available: points },
           detail: { live: true, availablePoints: points },
         }
       }
       return {
         status: 'partial',
-        message: '页面可访问，但无法读取当前积分余额',
+        message: serverT('页面可访问，但无法读取当前积分余额', 'Page is reachable, but the current points balance could not be read'),
         detail: { live: true },
       }
     }
@@ -1283,7 +1487,10 @@ class PlaywrightLiveSession implements LiveRunSession {
     return {
       status: 'failed',
       code: 'LIVE_UNKNOWN_TASK',
-      message: `浏览器运行器没有为任务 ${definition.id} 实现处理逻辑`,
+      message: serverT(
+        `浏览器运行器没有为任务 ${definition.id} 实现处理逻辑`,
+        `The browser runtime has no handler implemented for task ${definition.id}`,
+      ),
     }
   }
 

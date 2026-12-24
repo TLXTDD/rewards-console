@@ -27,19 +27,31 @@ import {
 } from '../components/ui'
 import { api, getErrorMessage } from '../lib/api'
 import { cn } from '../lib/cn'
+import { useI18n } from '../i18n'
 
-function summaryOfTask(task: TaskCatalogItem): string {
-  if (task.configFields.length === 0) return '无需额外配置'
+function summaryOfTask(
+  task: TaskCatalogItem,
+  t: (source: string, vars?: Record<string, string | number>) => string,
+  language: string,
+): string {
+  if (task.configFields.length === 0) return t('无需额外配置')
   return task.configFields
     .map((field) => {
       const value = task.defaultConfig[field.key] ?? field.defaultValue
-      if (field.type === 'boolean') return `${field.label}${value ? ' 开' : ' 关'}`
-      return `${field.label} ${value}${field.suffix ?? ''}`
+      if (field.type === 'boolean') {
+        return t(value ? '{label} 开' : '{label} 关', { label: field.label })
+      }
+      if (language === 'zh-CN') return `${field.label} ${value}${field.suffix ?? ''}`
+      // 英文单位后缀（searches）不直接粘在数字后面；数值型字段用「标签: 数值」更自然，也避免 1searches。
+      return field.type === 'number'
+        ? `${field.label}: ${value}`
+        : `${field.label}: ${value}${field.suffix ? ` ${field.suffix}` : ''}`
     })
     .join(' · ')
 }
 
 export function TasksPage() {
+  const { t, language } = useI18n()
   const [drawerTaskId, setDrawerTaskId] = useState<string | null>(null)
   const tasksQuery = useQuery({
     queryKey: ['tasks'],
@@ -57,7 +69,11 @@ export function TasksPage() {
   if (tasksQuery.isLoading) {
     return (
       <div className="page-stack">
-        <PageHeader eyebrow="任务" title="任务目录" description="选择要执行的动作，再为每个账号单独打开或调整参数。" />
+        <PageHeader
+          eyebrow={t('任务')}
+          title={t('任务目录')}
+          description={t('选择要执行的动作，再为每个账号单独打开或调整参数。')}
+        />
         <div className="card">
           <LoadingBlock lines={5} />
         </div>
@@ -68,7 +84,11 @@ export function TasksPage() {
   if (tasksQuery.isError) {
     return (
       <div className="page-stack">
-        <PageHeader eyebrow="任务" title="任务目录" description="选择要执行的动作，再为每个账号单独打开或调整参数。" />
+        <PageHeader
+          eyebrow={t('任务')}
+          title={t('任务目录')}
+          description={t('选择要执行的动作，再为每个账号单独打开或调整参数。')}
+        />
         <ErrorState message={getErrorMessage(tasksQuery.error)} onRetry={() => void tasksQuery.refetch()} />
       </div>
     )
@@ -77,15 +97,19 @@ export function TasksPage() {
   return (
     <div className="page-stack">
       <PageHeader
-        eyebrow="任务"
-        title="任务目录"
-        description="选择要执行的动作，再为每个账号单独打开或调整参数。每个账号的开关与配置互不影响。"
+        eyebrow={t('任务')}
+        title={t('任务目录')}
+        description={t('选择要执行的动作，再为每个账号单独打开或调整参数。每个账号的开关与配置互不影响。')}
       />
 
       {accounts.length === 0 ? (
         <Callout tone="neutral">
           <p>
-            还没有账号可以配置任务。先到<Link to="/accounts" className="inline-link">账号页</Link>添加账号。
+            {t('还没有账号可以配置任务。先到')}
+            <Link to="/accounts" className="inline-link">
+              {t('账号页')}
+            </Link>
+            {t('添加账号。')}
           </p>
         </Callout>
       ) : null}
@@ -110,13 +134,17 @@ export function TasksPage() {
               <p className="task-card-description">{task.description}</p>
               <div className="task-card-badges">
                 <LiveSupportBadge support={task.liveSupport} />
-                {task.configFields.length > 0 ? <Pill tone="neutral">可按账号配置</Pill> : null}
+                {task.configFields.length > 0 ? <Pill tone="neutral">{t('可按账号配置')}</Pill> : null}
               </div>
-              <div className="task-card-config-preview">{summaryOfTask(task)}</div>
+              <div className="task-card-config-preview">{summaryOfTask(task, t, language)}</div>
               <div className="task-card-foot">
                 <span className="task-enabled-summary">
                   <Users size={15} aria-hidden="true" />
-                  {enabledCount} / {accounts.length} 个账号已启用
+                  {t('{enabled} / {total} 个账号已启用', {
+                    count: enabledCount,
+                    enabled: enabledCount,
+                    total: accounts.length,
+                  })}
                 </span>
                 <Button
                   variant="secondary"
@@ -124,7 +152,7 @@ export function TasksPage() {
                   icon={<Settings2 size={15} aria-hidden="true" />}
                   onClick={() => setDrawerTaskId(task.id)}
                 >
-                  管理账号与配置
+                  {t('管理账号与配置')}
                 </Button>
               </div>
             </article>
@@ -135,24 +163,27 @@ export function TasksPage() {
       <Modal
         open={Boolean(drawerTask)}
         onClose={() => setDrawerTaskId(null)}
-        title={drawerTask ? `管理「${drawerTask.name}」` : '管理任务'}
+        title={drawerTask ? t('管理「{name}」', { name: drawerTask.name }) : t('管理任务')}
         description={drawerTask?.description}
         size="lg"
-        footer={<Button onClick={() => setDrawerTaskId(null)}>完成</Button>}
+        footer={<Button onClick={() => setDrawerTaskId(null)}>{t('完成')}</Button>}
       >
         {drawerTask ? (
           <div className="task-drawer">
             {drawerTask.liveSupport !== 'full' ? (
               <Callout tone="warning">
                 <p>
-                  {drawerTask.liveNote ?? '这个任务的适配还不完整。'}
+                  {drawerTask.liveNote ?? t('这个任务的适配还不完整。')}
                 </p>
               </Callout>
             ) : null}
             {accounts.length === 0 ? (
               <Callout tone="neutral">
                 <p>
-                  还没有账号。<Link to="/accounts" onClick={() => setDrawerTaskId(null)} className="inline-link">去添加账号</Link>
+                  {t('还没有账号。')}
+                  <Link to="/accounts" onClick={() => setDrawerTaskId(null)} className="inline-link">
+                    {t('去添加账号')}
+                  </Link>
                 </p>
               </Callout>
             ) : (
@@ -189,6 +220,7 @@ function TaskAccountSettingRow({
 }) {
   const queryClient = useQueryClient()
   const toast = useToast()
+  const { t } = useI18n()
   const [enabled, setEnabled] = useState(setting.enabled)
   const [config, setConfig] = useState<TaskConfig>(setting.config)
   const [toggling, setToggling] = useState(false)
@@ -235,7 +267,7 @@ function TaskAccountSettingRow({
     try {
       await api.put(`/api/accounts/${account.id}/tasks/${task.id}`, { config })
       await invalidate()
-      toast.push(`「${task.name}」的配置已保存`, 'success')
+      toast.push(t('「{name}」的配置已保存', { name: task.name }), 'success')
     } catch (caught) {
       toast.push(getErrorMessage(caught), 'error')
     } finally {
@@ -255,7 +287,16 @@ function TaskAccountSettingRow({
           <strong>{account.name}</strong>
           <small>{account.email}</small>
         </div>
-        <Switch label={`${enabled ? '停用' : '启用'} ${account.name} 的${task.name}`} checked={enabled} onChange={(next) => void handleToggle(next)} disabled={toggling} />
+        <Switch
+          label={t('{action} {account} 的{task}', {
+            action: t(enabled ? '停用' : '启用'),
+            account: account.name,
+            task: task.name,
+          })}
+          checked={enabled}
+          onChange={(next) => void handleToggle(next)}
+          disabled={toggling}
+        />
       </div>
       {enabled && hasFields ? (
         <div className="task-drawer-config">
@@ -307,7 +348,7 @@ function TaskAccountSettingRow({
             })}
           </div>
           <div className="config-save-row">
-            <span className="muted-text">{dirty ? '有尚未保存的修改' : '仅影响这个账号'}</span>
+            <span className="muted-text">{dirty ? t('有尚未保存的修改') : t('仅影响这个账号')}</span>
             <Button
               size="sm"
               variant="secondary"
@@ -316,14 +357,14 @@ function TaskAccountSettingRow({
               loading={saving}
               onClick={() => void handleSave()}
             >
-              保存配置
+              {t('保存配置')}
             </Button>
           </div>
         </div>
       ) : enabled && !hasFields ? (
-        <p className="task-drawer-no-config">这个任务没有可调参数。</p>
+        <p className="task-drawer-no-config">{t('这个任务没有可调参数。')}</p>
       ) : (
-        <p className="task-drawer-no-config">已关闭。开启后这个账号才会执行它。</p>
+        <p className="task-drawer-no-config">{t('已关闭。开启后这个账号才会执行它。')}</p>
       )}
     </section>
   )

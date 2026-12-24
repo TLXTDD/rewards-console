@@ -8,12 +8,15 @@ import {
   type RunStreamPayload,
 } from '@rewards-console/contracts'
 import type { AppContext } from '../app-context'
+import { serverT } from '../i18n'
 import { badRequest, parseInput } from '../lib/errors'
 import { nowIso } from '../lib/time'
 
 function parseStatus(raw: string | undefined): RunStatus | undefined {
   if (!raw) return undefined
-  if (!(RUN_STATUSES as readonly string[]).includes(raw)) throw badRequest('INVALID_STATUS', '未知的运行状态')
+  if (!(RUN_STATUSES as readonly string[]).includes(raw)) {
+    throw badRequest('INVALID_STATUS', serverT('未知的运行状态', 'Unknown run status'))
+  }
   return raw as RunStatus
 }
 
@@ -44,7 +47,7 @@ export function registerRunRoutes(app: FastifyInstance, ctx: AppContext): void {
     const result = ctx.runs.enqueueBatch({
       accountIds: input.accountIds,
       taskIds: input.taskIds,
-      name: '立即运行',
+      name: serverT('立即运行', 'Run now'),
     })
     return reply.status(201).send(result)
   })

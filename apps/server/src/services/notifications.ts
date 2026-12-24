@@ -1,6 +1,5 @@
 import { createHmac } from 'node:crypto'
 import nodemailer from 'nodemailer'
-import { runStatusLabels } from '@rewards-console/contracts'
 import type {
   NotificationChannelDto,
   NotificationCreateInput,
@@ -10,10 +9,12 @@ import type {
   RunDetailDto,
   RunStatus,
 } from '@rewards-console/contracts'
+import { accountCount, serverT } from '../i18n'
 import type { Db } from '../db/database'
 import { parseJson } from '../db/database'
 import { decryptJson, encryptJson, newId } from '../lib/crypto'
 import { AppError, badRequest, notFound } from '../lib/errors'
+import { runStatusLabel } from '../lib/labels'
 import { nowIso } from '../lib/time'
 
 interface ChannelRow {
@@ -70,11 +71,19 @@ const CONFIG_FIELDS: Record<NotificationType, FieldSpec[]> = {
 
 const DEFAULT_EVENTS: NotificationEvent[] = ['run.partial', 'run.failed', 'run.needs_human']
 
-const EVENT_LABELS: Record<NotificationEvent, string> = {
-  'run.succeeded': '运行成功',
-  'run.partial': '部分完成',
-  'run.failed': '运行失败',
-  'run.needs_human': '需要人工处理',
+/** 事件标签按生成当刻的语言返回，避免语言切换后仍沿用模块加载时的文案。 */
+function eventLabel(event: NotificationEvent): string {
+  switch (event) {
+    case 'run.succeeded':
+      return serverT('运行成功', 'Succeeded')
+    case 'run.partial':
+      return serverT('部分完成', 'Partially completed')
+    case 'run.failed':
+      return serverT('运行失败', 'Failed')
+    case 'run.needs_human':
+      return serverT('需要人工处理', 'Needs attention')
+  }
+  return event
 }
 
 const STATUS_EVENT: Partial<Record<string, NotificationEvent>> = {
@@ -133,7 +142,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 function validateConfig(type: NotificationType, raw: unknown): ChannelConfig {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw badRequest('VALIDATION_ERROR', '请填写通知渠道配置')
+    throw badRequest('VALIDATION_ERROR', serverT('请填写通知渠道配置', 'Please provide the notification channel configuration'))
   }
   const input = raw as Record<string, unknown>
   const config: ChannelConfig = {}
@@ -142,7 +151,10 @@ function validateConfig(type: NotificationType, raw: unknown): ChannelConfig {
     const value = typeof rawValue === 'string' ? rawValue.trim() : ''
     if (value === '') {
       if (field.required !== false) {
-        throw badRequest('VALIDATION_ERROR', `通知渠道缺少配置项：${field.key}`)
+        throw badRequest(
+          'VALIDATION_ERROR',
+          serverT(`通知渠道缺少配置项：${field.key}`, `Missing notification channel config field: ${field.key}`),
+        )
       }
       continue
     }
@@ -151,22 +163,34 @@ function validateConfig(type: NotificationType, raw: unknown): ChannelConfig {
       try {
         parsed = new URL(value)
       } catch {
-        throw badRequest('VALIDATION_ERROR', `「${field.key}」不是合法 URL`)
+        throw badRequest('VALIDATION_ERROR', serverT(`「${field.key}」不是合法 URL`, `"${field.key}" is not a valid URL`))
       }
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        throw badRequest('VALIDATION_ERROR', `「${field.key}」只支持 http 或 https 地址`)
+        throw badRequest(
+          'VALIDATION_ERROR',
+          serverT(`「${field.key}」只支持 http 或 https 地址`, `"${field.key}" only supports http or https URLs`),
+        )
       }
     } else if (field.kind === 'email' && !EMAIL_RE.test(value)) {
-      throw badRequest('VALIDATION_ERROR', `「${field.key}」不是合法邮箱地址`)
+      throw badRequest(
+        'VALIDATION_ERROR',
+        serverT(`「${field.key}」不是合法邮箱地址`, `"${field.key}" is not a valid email address`),
+      )
     } else if (field.kind === 'emails') {
       const addresses = value.split(/[,;，；\s]+/).filter(Boolean)
       if (addresses.length === 0 || addresses.some((address) => !EMAIL_RE.test(address))) {
-        throw badRequest('VALIDATION_ERROR', `「${field.key}」需要填写一个或多个合法邮箱地址`)
+        throw badRequest(
+          'VALIDATION_ERROR',
+          serverT(`「${field.key}」需要填写一个或多个合法邮箱地址`, `"${field.key}" requires one or more valid email addresses`),
+        )
       }
     } else if (field.kind === 'port') {
       const port = Number(value)
       if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        throw badRequest('VALIDATION_ERROR', `「${field.key}」需要是 1–65535 的端口号`)
+        throw badRequest(
+          'VALIDATION_ERROR',
+          serverT(`「${field.key}」需要是 1–65535 的端口号`, `"${field.key}" must be a port number between 1 and 65535`),
+        )
       }
     }
     config[field.key] = value
@@ -207,7 +231,7 @@ export class NotificationService {
 
   private rowById(id: string): ChannelRow {
     const row = this.db.prepare('SELECT * FROM notification_channels WHERE id = ?').get(id) as ChannelRow | undefined
-    if (!row) throw notFound('通知渠道不存在')
+    if (!row) throw notFound(serverT('通知渠道不存在', 'Notification channel not found'))
     return row
   }
 
@@ -273,7 +297,7 @@ export class NotificationService {
 
   delete(id: string): void {
     const result = this.db.prepare('DELETE FROM notification_channels WHERE id = ?').run(id)
-    if (result.changes === 0) throw notFound('通知渠道不存在')
+    if (result.changes === 0) throw notFound(serverT('通知渠道不存在', 'Notification channel not found'))
   }
 
   private async deliverEmail(config: ChannelConfig, title: string, text: string): Promise<void> {
@@ -322,7 +346,7 @@ export class NotificationService {
             body: new URLSearchParams({ title, desp: text }).toString(),
             signal: timeout,
           }),
-          label: 'Server酱',
+          label: serverT('Server酱', 'ServerChan'),
           check: (json) => json.code === undefined || json.code === 0,
         }
       case 'pushplus':
@@ -339,7 +363,7 @@ export class NotificationService {
             {},
             timeout,
           ),
-          label: '企业微信机器人',
+          label: serverT('企业微信机器人', 'WeCom bot'),
           check: (json) => json.errcode === undefined || json.errcode === 0,
         }
       case 'dingtalk': {
@@ -356,7 +380,7 @@ export class NotificationService {
             {},
             timeout,
           ),
-          label: '钉钉机器人',
+          label: serverT('钉钉机器人', 'DingTalk bot'),
           check: (json) => json.errcode === undefined || json.errcode === 0,
         }
       }
@@ -369,7 +393,7 @@ export class NotificationService {
         }
         return {
           response: await postJson(config.webhookUrl!, body, {}, timeout),
-          label: '飞书机器人',
+          label: serverT('飞书机器人', 'Feishu bot'),
           check: (json) => {
             const code = json.code ?? json.StatusCode
             return code === undefined || code === 0
@@ -450,7 +474,10 @@ export class NotificationService {
         throw new AppError(
           502,
           'NOTIFICATION_FAILED',
-          `${label} 发送失败：HTTP ${response.status}${body ? ` · ${body.replace(/\s+/g, ' ').slice(0, 120)}` : ''}`,
+          serverT(
+            `${label} 发送失败：HTTP ${response.status}${body ? ` · ${body.replace(/\s+/g, ' ').slice(0, 120)}` : ''}`,
+            `${label} send failed: HTTP ${response.status}${body ? ` · ${body.replace(/\s+/g, ' ').slice(0, 120)}` : ''}`,
+          ),
         )
       }
       if (check) {
@@ -465,14 +492,21 @@ export class NotificationService {
           throw new AppError(
             502,
             'NOTIFICATION_FAILED',
-            `${label} 返回失败：${JSON.stringify(json).replace(/\s+/g, ' ').slice(0, 160)}`,
+            serverT(
+              `${label} 返回失败：${JSON.stringify(json).replace(/\s+/g, ' ').slice(0, 160)}`,
+              `${label} returned an error: ${JSON.stringify(json).replace(/\s+/g, ' ').slice(0, 160)}`,
+            ),
           )
         }
       }
     } catch (error) {
       if (error instanceof AppError) throw error
       const message = error instanceof Error ? error.message : String(error)
-      throw new AppError(502, 'NOTIFICATION_FAILED', `通知发送失败：${message.slice(0, 180)}`)
+      throw new AppError(
+        502,
+        'NOTIFICATION_FAILED',
+        serverT(`通知发送失败：${message.slice(0, 180)}`, `Notification delivery failed: ${message.slice(0, 180)}`),
+      )
     }
   }
 
@@ -480,8 +514,11 @@ export class NotificationService {
     const row = this.rowById(id)
     await this.deliver(
       row,
-      'Rewards Console 测试通知',
-      `这是一条测试通知。渠道「${row.name}」配置可以正常发送消息。`,
+      serverT('Rewards Console 测试通知', 'Rewards Console test notification'),
+      serverT(
+        `这是一条测试通知。渠道「${row.name}」配置可以正常发送消息。`,
+        `This is a test notification. The "${row.name}" channel is configured correctly and can send messages.`,
+      ),
       'test',
     )
   }
@@ -503,16 +540,27 @@ export class NotificationService {
       return parseJson<NotificationEvent[]>(row.events_json, []).includes(eventName)
     })
     if (rows.length === 0) return
-    const text = [
-      `账号：${detail.run.accountName}`,
-      `状态：${EVENT_LABELS[eventName]}`,
-      detail.run.summary ? `摘要：${detail.run.summary}` : '',
-      detail.run.error ? `原因：${detail.run.error}` : '',
-      `运行：${detail.run.id}`,
-    ]
-      .filter(Boolean)
-      .join('\n')
-    const title = `Rewards Console · ${EVENT_LABELS[eventName]} · ${detail.run.accountName}`
+    const text = serverT(
+      [
+        `账号：${detail.run.accountName}`,
+        `状态：${eventLabel(eventName)}`,
+        detail.run.summary ? `摘要：${detail.run.summary}` : '',
+        detail.run.error ? `原因：${detail.run.error}` : '',
+        `运行：${detail.run.id}`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      [
+        `Account: ${detail.run.accountName}`,
+        `Status: ${eventLabel(eventName)}`,
+        detail.run.summary ? `Summary: ${detail.run.summary}` : '',
+        detail.run.error ? `Reason: ${detail.run.error}` : '',
+        `Run: ${detail.run.id}`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    )
+    const title = `Rewards Console · ${eventLabel(eventName)} · ${detail.run.accountName}`
     const results = await Promise.allSettled(rows.map((row) => this.deliver(row, title, text, eventName)))
     for (const result of results) {
       if (result.status === 'rejected') {
@@ -586,9 +634,9 @@ export class NotificationService {
     const totalAccounts = runs.length + skipped.length
     const accountLabel =
       totalAccounts === 1
-        ? runs[0]?.account_name ?? skipped[0]?.account_name ?? '账号'
-        : `${totalAccounts} 个账号`
-    const title = `Rewards Console · ${EVENT_LABELS[eventName]} · ${accountLabel}`
+        ? runs[0]?.account_name ?? skipped[0]?.account_name ?? serverT('账号', 'Account')
+        : accountCount(totalAccounts)
+    const title = `Rewards Console · ${eventLabel(eventName)} · ${accountLabel}`
 
     const counts = {
       succeeded: runs.filter((run) => run.status === 'succeeded').length,
@@ -599,9 +647,9 @@ export class NotificationService {
       skipped: skipped.length,
     }
     const textLines: string[] = []
-    if (batch.name) textLines.push(`批次：${batch.name}`)
+    if (batch.name) textLines.push(serverT(`批次：${batch.name}`, `Batch: ${batch.name}`))
     if (totalAccounts > 1) {
-      const parts = [
+      const zhParts = [
         counts.succeeded > 0 ? `成功 ${counts.succeeded}` : '',
         counts.partial > 0 ? `部分完成 ${counts.partial}` : '',
         counts.failed > 0 ? `失败 ${counts.failed}` : '',
@@ -609,17 +657,42 @@ export class NotificationService {
         counts.cancelled > 0 ? `已取消 ${counts.cancelled}` : '',
         counts.skipped > 0 ? `跳过 ${counts.skipped}` : '',
       ].filter(Boolean)
-      textLines.push(`汇总：${totalAccounts} 个账号 · ${parts.join(' · ')}`)
+      const enParts = [
+        counts.succeeded > 0 ? `succeeded ${counts.succeeded}` : '',
+        counts.partial > 0 ? `partially completed ${counts.partial}` : '',
+        counts.failed > 0 ? `failed ${counts.failed}` : '',
+        counts.needsHuman > 0 ? `needs attention ${counts.needsHuman}` : '',
+        counts.cancelled > 0 ? `cancelled ${counts.cancelled}` : '',
+        counts.skipped > 0 ? `skipped ${counts.skipped}` : '',
+      ].filter(Boolean)
+      textLines.push(
+        serverT(
+          `汇总：${accountCount(totalAccounts)} · ${zhParts.join(' · ')}`,
+          `Summary: ${accountCount(totalAccounts)} · ${enParts.join(' · ')}`,
+        ),
+      )
     }
     for (const run of runs) {
       const detail = run.summary ?? run.error ?? ''
-      const errorHint = run.error && run.error !== run.summary ? `原因：${run.error}` : ''
-      const line = [detail, errorHint].filter(Boolean).join('；') || '运行结束'
-      textLines.push(`${run.account_name}（${runStatusLabels[run.status] ?? run.status}）：${line}`)
+      const errorHint =
+        run.error && run.error !== run.summary ? serverT(`原因：${run.error}`, `Reason: ${run.error}`) : ''
+      const line =
+        [detail, errorHint].filter(Boolean).join(serverT('；', '; ')) || serverT('运行结束', 'Run finished')
+      textLines.push(
+        serverT(
+          `${run.account_name}（${runStatusLabel(run.status)}）：${line}`,
+          `${run.account_name} (${runStatusLabel(run.status)}): ${line}`,
+        ),
+      )
     }
     for (const item of skipped) {
-      const name = item.account_name ?? '已删除账号'
-      textLines.push(`${name}（${item.status === 'cancelled' ? '已取消' : '已跳过'}）：${item.reason ?? '未执行'}`)
+      const name = item.account_name ?? serverT('已删除账号', 'Deleted account')
+      textLines.push(
+        serverT(
+          `${name}（${item.status === 'cancelled' ? '已取消' : '已跳过'}）：${item.reason ?? '未执行'}`,
+          `${name} (${item.status === 'cancelled' ? 'Cancelled' : 'Skipped'}): ${item.reason ?? 'Not executed'}`,
+        ),
+      )
     }
     const text = textLines.join('\n')
 

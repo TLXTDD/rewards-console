@@ -17,6 +17,7 @@ import {
   RefreshCw,
   X,
 } from 'lucide-react'
+import { useI18n } from '../i18n'
 import { cn } from '../lib/cn'
 
 /* -------------------------------------------------------------------------- */
@@ -195,8 +196,9 @@ export function Spinner({ size = 18 }: { size?: number }) {
 }
 
 export function LoadingBlock({ lines = 3, className }: { lines?: number; className?: string }) {
+  const { t } = useI18n()
   return (
-    <div className={cn('loading-block', className)} aria-busy="true" aria-label="正在加载">
+    <div className={cn('loading-block', className)} aria-busy="true" aria-label={t('正在加载')}>
       {Array.from({ length: lines }).map((_, index) => (
         <div
           key={index}
@@ -217,16 +219,17 @@ export function ErrorState({
   onRetry?: () => void
   compact?: boolean
 }) {
+  const { t } = useI18n()
   return (
     <div className={cn('error-state', compact && 'error-state-compact')} role="alert">
       <AlertCircle size={20} aria-hidden="true" />
       <div>
-        <strong>加载失败</strong>
+        <strong>{t('加载失败')}</strong>
         <p>{message}</p>
       </div>
       {onRetry ? (
         <Button size="sm" variant="secondary" icon={<RefreshCw size={14} />} onClick={onRetry}>
-          重试
+          {t('重试')}
         </Button>
       ) : null}
     </div>
@@ -335,6 +338,7 @@ export function Modal({
   size?: 'sm' | 'md' | 'lg'
   dismissible?: boolean
 }) {
+  const { t } = useI18n()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const titleId = useId()
 
@@ -376,7 +380,7 @@ export function Modal({
             <h2 id={titleId}>{title}</h2>
             {description ? <p>{description}</p> : null}
           </div>
-          <IconButton label="关闭" onClick={() => onClose()} disabled={!dismissible}>
+          <IconButton label={t('关闭')} onClick={() => onClose()} disabled={!dismissible}>
             <X size={18} aria-hidden="true" />
           </IconButton>
         </header>
@@ -393,7 +397,7 @@ export function ConfirmDialog({
   onConfirm,
   title,
   description,
-  confirmLabel = '确认',
+  confirmLabel,
   tone = 'danger',
   busy = false,
 }: {
@@ -406,6 +410,7 @@ export function ConfirmDialog({
   tone?: 'danger' | 'primary'
   busy?: boolean
 }) {
+  const { t } = useI18n()
   return (
     <Modal
       open={open}
@@ -417,10 +422,10 @@ export function ConfirmDialog({
       footer={
         <>
           <Button onClick={onClose} disabled={busy}>
-            取消
+            {t('取消')}
           </Button>
           <Button variant={tone} onClick={onConfirm} loading={busy}>
-            {confirmLabel}
+            {confirmLabel ?? t('确认')}
           </Button>
         </>
       }

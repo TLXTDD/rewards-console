@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { notificationCreateInputSchema, notificationUpdateInputSchema } from '@rewards-console/contracts'
 import type { AppContext } from '../app-context'
+import { serverT } from '../i18n'
 import { parseInput } from '../lib/errors'
 
 export function registerNotificationRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -26,6 +27,6 @@ export function registerNotificationRoutes(app: FastifyInstance, ctx: AppContext
   app.post('/api/notifications/:id/test', async (request) => {
     const { id } = request.params as { id: string }
     await ctx.notifications.test(id)
-    return { ok: true, message: '测试通知已发送' }
+    return { ok: true, message: serverT('测试通知已发送', 'Test notification sent') }
   })
 }

@@ -7,6 +7,7 @@ import {
   NOTIFICATION_FIELDS,
   NOTIFICATION_TYPE_OPTIONS,
 } from '../lib/constants'
+import { useI18n } from '../i18n'
 import { Button, Callout, Field, Input, Modal, Select } from './ui'
 import { useToast } from './Toast'
 
@@ -22,6 +23,7 @@ export function NotificationDialog({ open, onClose, channel, onSaved }: Notifica
   const toast = useToast()
   const formId = useId()
   const editing = Boolean(channel)
+  const { t } = useI18n()
 
   const [name, setName] = useState('')
   const [type, setType] = useState<NotificationType>('webhook')
@@ -49,6 +51,7 @@ export function NotificationDialog({ open, onClose, channel, onSaved }: Notifica
   const fields = NOTIFICATION_FIELDS[type] ?? []
   const typeChanged = Boolean(editing && channel && type !== channel.type)
   const requireFields = !editing || typeChanged
+  const typeOption = NOTIFICATION_TYPE_OPTIONS.find((option) => option.value === type)
 
   function closeDialog() {
   // 不要把关闭后的对话框 DOM 中残留已保存的令牌或 Webhook 地址。
@@ -73,7 +76,7 @@ export function NotificationDialog({ open, onClose, channel, onSaved }: Notifica
       const value = (values[field.key] ?? '').trim()
       if (value !== '') config[field.key] = value
       else if (requireFields && !field.optional) {
-        setError(`请填写「${field.label}」。`)
+        setError(t('请填写「{label}」。', { label: t(field.label) }))
         return
       }
     }
@@ -93,7 +96,7 @@ export function NotificationDialog({ open, onClose, channel, onSaved }: Notifica
         ? await api.patch<NotificationChannelDto>(`/api/notifications/${channel.id}`, payload)
         : await api.post<NotificationChannelDto>('/api/notifications', payload)
       await queryClient.invalidateQueries({ queryKey: ['notifications'] })
-      toast.push(editing ? '通知渠道已更新' : '通知渠道已添加', 'success')
+      toast.push(editing ? t('通知渠道已更新') : t('通知渠道已添加'), 'success')
       setValues({})
       onSaved?.(saved)
       onClose()
@@ -108,17 +111,17 @@ export function NotificationDialog({ open, onClose, channel, onSaved }: Notifica
     <Modal
       open={open}
       onClose={closeDialog}
-      title={editing ? '编辑通知渠道' : '添加通知渠道'}
-      description="运行结束、失败或需要人工处理时，把结果发到你指定的地方。"
+      title={editing ? t('编辑通知渠道') : t('添加通知渠道')}
+      description={t('运行结束、失败或需要人工处理时，把结果发到你指定的地方。')}
       size="lg"
       dismissible={!busy}
       footer={
         <>
           <Button onClick={closeDialog} disabled={busy}>
-            取消
+            {t('取消')}
           </Button>
           <Button type="submit" form={formId} variant="primary" loading={busy}>
-            {editing ? '保存修改' : '添加渠道'}
+            {editing ? t('保存修改') : t('添加渠道')}
           </Button>
         </>
       }
@@ -126,7 +129,7 @@ export function NotificationDialog({ open, onClose, channel, onSaved }: Notifica
       <form id={formId} className="form-stack" onSubmit={handleSubmit}>
         {error ? (
           <Callout tone="danger">
-            <strong>没有保存成功</strong>
+            <strong>{t('没有保存成功')}</strong>
             <p>{error}</p>
           </Callout>
         ) : null}
@@ -134,24 +137,24 @@ export function NotificationDialog({ open, onClose, channel, onSaved }: Notifica
           <Callout tone="neutral">
             <p>
               {typeChanged
-                ? '正在更换渠道类型，请重新填写新类型的全部配置；旧配置不会被沿用。'
-                : '出于安全考虑，已保存的配置不会在页面中回显。留空表示保持原值。'}
+                ? t('正在更换渠道类型，请重新填写新类型的全部配置；旧配置不会被沿用。')
+                : t('出于安全考虑，已保存的配置不会在页面中回显。留空表示保持原值。')}
             </p>
           </Callout>
         ) : null}
         <div className="form-grid cols-2">
-          <Field label="渠道名称" htmlFor="notification-name">
+          <Field label={t('渠道名称')} htmlFor="notification-name">
             <Input
               id="notification-name"
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="例如：我的微信通知"
+              placeholder={t('例如：我的微信通知')}
               maxLength={60}
               autoFocus
               required
             />
           </Field>
-          <Field label="渠道类型" htmlFor="notification-type">
+          <Field label={t('渠道类型')} htmlFor="notification-type">
             <Select
               id="notification-type"
               value={type}
@@ -162,7 +165,7 @@ export function NotificationDialog({ open, onClose, channel, onSaved }: Notifica
             >
               {NOTIFICATION_TYPE_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
-                  {option.label} · {option.description}
+                  {t(option.label)} · {t(option.description)}
                 </option>
               ))}
             </Select>
@@ -172,26 +175,30 @@ export function NotificationDialog({ open, onClose, channel, onSaved }: Notifica
         <div className="dialog-section">
           <div className="section-line">
             <div>
-              <h3>渠道配置</h3>
-              <p>
-                {NOTIFICATION_TYPE_OPTIONS.find((option) => option.value === type)?.description}
-              </p>
+              <h3>{t('渠道配置')}</h3>
+              <p>{typeOption ? t(typeOption.description) : null}</p>
             </div>
           </div>
           <div className="form-grid cols-2">
             {fields.map((field) => (
               <Field
                 key={field.key}
-                label={field.label}
+                label={t(field.label)}
                 htmlFor={`notification-field-${field.key}`}
-                hint={field.hint ?? (editing ? '已保存，留空表示不修改。' : undefined)}
+                hint={field.hint ? t(field.hint) : editing ? t('已保存，留空表示不修改。') : undefined}
               >
                 <Input
                   id={`notification-field-${field.key}`}
                   type={field.secret ? 'password' : 'text'}
                   value={values[field.key] ?? ''}
                   onChange={(event) => setValues((current) => ({ ...current, [field.key]: event.target.value }))}
-                  placeholder={requireFields ? field.placeholder : field.optional ? '可选，留空保持不变' : '留空保持不变'}
+                  placeholder={
+                    requireFields
+                      ? t(field.placeholder)
+                      : field.optional
+                        ? t('可选，留空保持不变')
+                        : t('留空保持不变')
+                  }
                   autoComplete="off"
                   spellCheck={false}
                   required={requireFields && !field.optional}
@@ -204,11 +211,11 @@ export function NotificationDialog({ open, onClose, channel, onSaved }: Notifica
         <div className="dialog-section">
           <div className="section-line">
             <div>
-              <h3>在什么时候通知</h3>
-              <p>只勾选你关心的结果。取消全部勾选后，渠道只能用于手动测试。</p>
+              <h3>{t('在什么时候通知')}</h3>
+              <p>{t('只勾选你关心的结果。取消全部勾选后，渠道只能用于手动测试。')}</p>
             </div>
           </div>
-          <div className="event-choice-grid" role="group" aria-label="通知触发事件">
+          <div className="event-choice-grid" role="group" aria-label={t('通知触发事件')}>
             {NOTIFICATION_EVENT_OPTIONS.map((option) => (
               <label key={option.value} className="event-choice">
                 <input
@@ -218,8 +225,8 @@ export function NotificationDialog({ open, onClose, channel, onSaved }: Notifica
                   onChange={() => toggleEvent(option.value)}
                 />
                 <span>
-                  <strong>{option.label}</strong>
-                  <small>{option.description}</small>
+                  <strong>{t(option.label)}</strong>
+                  <small>{t(option.description)}</small>
                 </span>
               </label>
             ))}
@@ -229,8 +236,8 @@ export function NotificationDialog({ open, onClose, channel, onSaved }: Notifica
         <label className="check-row">
           <input type="checkbox" className="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
           <span>
-            <strong>启用这个渠道</strong>
-            <small>停用后仍然可以点击「发送测试」，但不会收到运行事件。</small>
+            <strong>{t('启用这个渠道')}</strong>
+            <small>{t('停用后仍然可以点击「发送测试」，但不会收到运行事件。')}</small>
           </span>
         </label>
       </form>

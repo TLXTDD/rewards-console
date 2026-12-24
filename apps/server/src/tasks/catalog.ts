@@ -1,4 +1,5 @@
 import type { TaskConfig, TaskConfigField, TaskConfigValue, TaskMeta } from '@rewards-console/contracts'
+import { isEnglish, serverT } from '../i18n'
 import { badRequest } from '../lib/errors'
 
 const taskList: TaskMeta[] = [
@@ -91,40 +92,147 @@ const taskList: TaskMeta[] = [
 
 const byId = new Map(taskList.map((task) => [task.id, task]))
 
+interface TaskEnglishCopy {
+  name: string
+  short: string
+  description: string
+  category: string
+  estimate: string
+  liveNote?: string
+  configFields?: Record<string, { label: string; help?: string; suffix?: string }>
+}
+
+const TASK_EN: Record<string, TaskEnglishCopy> = {
+  'session.check': {
+    name: 'Session check',
+    short: 'Confirm your sign-in is still valid first',
+    description:
+      'Checks the sign-in status before other tasks run. If the session has expired or a human-verification challenge appears, the account immediately moves to "Needs attention" and no further actions are triggered.',
+    category: 'Security',
+    estimate: 'A few seconds',
+  },
+  'rewards.daily': {
+    name: 'Daily activities',
+    short: "Complete today's daily activity cards",
+    description:
+      'Opens the "Daily activities" section of the Microsoft Rewards dashboard and completes each unfinished +10 point activity card in turn (usually 3 per day); completed cards are skipped automatically.',
+    category: 'Rewards',
+    estimate: 'About 1 minute',
+    liveNote: 'Clicks the daily activity cards on the dashboard and verifies their completion status.',
+  },
+  'rewards.search': {
+    name: 'Bing search check-in',
+    short: 'Complete the daily check-in with one search',
+    description:
+      'Rewards currently only requires one Bing search per day to complete the search streak check-in. If the dashboard already shows "Search 1/1", it is skipped automatically and no extra search is made once completed.',
+    category: 'Search',
+    estimate: 'About 30 seconds',
+    liveNote:
+      'Runs a desktop search and checks the "Search 1/1" check-in progress; skips if already completed today. Points are confirmed against the dashboard reading.',
+    configFields: {
+      desktopCount: {
+        label: 'Daily searches (desktop)',
+        help: 'Rewards currently requires just one Bing search per day to complete the check-in; the default is 1 and raising it is not recommended. Set to 0 to skip searching.',
+        suffix: 'searches',
+      },
+    },
+  },
+  'rewards.activities': {
+    name: 'Activities & streaks',
+    short: 'Check activity progress and finish what is available',
+    description:
+      'Reads progress for "Activities" and "Streak tasks", and completes any Bing searches and daily activities available on the web. Mobile app check-in is exclusive to the Bing mobile app (the web "Check in now" only links to the app download page), and Edge activation must also be completed manually in the corresponding browser.',
+    category: 'Rewards',
+    estimate: 'About 2 minutes',
+    liveNote:
+      'Completes Bing searches and daily activities and checks streak progress; mobile app check-in must be done in the Bing mobile app (the website cannot check in), and Edge activation is also manual.',
+  },
+  'rewards.dailyTasks': {
+    name: 'Daily tasks',
+    short: 'Complete searches, quizzes, and puzzles in "Daily tasks"',
+    description:
+      'Opens the "Daily tasks" section of the Rewards "Earn" page, completes unfinished daily tasks (searches, quizzes, puzzles, etc.), and checks the "Daily tasks n/40" progress; completed cards are skipped automatically.',
+    category: 'Rewards',
+    estimate: 'About 3 minutes',
+    liveNote:
+      'Clicks and completes search, quiz, and puzzle daily tasks; redesigned site sections or other task types may require manual handling.',
+  },
+}
+
+/** 返回任务目录的独立副本；英文模式下按当前语言覆盖展示文案，绝不修改中文基准数据。 */
+function localizeTask(task: TaskMeta): TaskMeta {
+  const clone: TaskMeta = {
+    ...task,
+    configFields: task.configFields.map((field) => ({ ...field })),
+    defaultConfig: { ...task.defaultConfig },
+  }
+  if (!isEnglish()) return clone
+  const en = TASK_EN[task.id]
+  if (!en) return clone
+  const localized: TaskMeta = {
+    ...clone,
+    name: en.name,
+    short: en.short,
+    description: en.description,
+    category: en.category,
+    estimate: en.estimate,
+    configFields: clone.configFields.map((field) => {
+      const fieldEn = en.configFields?.[field.key]
+      return fieldEn ? { ...field, ...fieldEn } : field
+    }),
+  }
+  if (en.liveNote !== undefined) localized.liveNote = en.liveNote
+  return localized
+}
+
 export function listTaskMeta(): TaskMeta[] {
-  return taskList.map((task) => ({ ...task, configFields: task.configFields.map((f) => ({ ...f })), defaultConfig: { ...task.defaultConfig } }))
+  return taskList.map(localizeTask)
 }
 
 export function getTaskMeta(taskId: string): TaskMeta {
   const task = byId.get(taskId)
-  if (!task) throw badRequest('UNKNOWN_TASK', `未知任务：${taskId}`)
-  return task
+  if (!task) throw badRequest('UNKNOWN_TASK', serverT(`未知任务：${taskId}`, `Unknown task: ${taskId}`))
+  return localizeTask(task)
 }
 
 export function readFieldValue(task: TaskMeta, field: TaskConfigField, raw: unknown): TaskConfigValue {
   if (field.type === 'boolean') {
     if (typeof raw !== 'boolean') {
-      throw badRequest('INVALID_TASK_CONFIG', `「${field.label}」需要是布尔值`)
+      throw badRequest(
+        'INVALID_TASK_CONFIG',
+        serverT(`「${field.label}」需要是布尔值`, `"${field.label}" must be a boolean`),
+      )
     }
     return raw
   }
   if (field.type === 'number') {
     const value = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw
     if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isInteger(value)) {
-      throw badRequest('INVALID_TASK_CONFIG', `「${field.label}」需要是整数`)
+      throw badRequest(
+        'INVALID_TASK_CONFIG',
+        serverT(`「${field.label}」需要是整数`, `"${field.label}" must be an integer`),
+      )
     }
     if (field.min !== undefined && value < field.min) {
-      throw badRequest('INVALID_TASK_CONFIG', `「${field.label}」不能小于 ${field.min}`)
+      throw badRequest(
+        'INVALID_TASK_CONFIG',
+        serverT(`「${field.label}」不能小于 ${field.min}`, `"${field.label}" must be at least ${field.min}`),
+      )
     }
     if (field.max !== undefined && value > field.max) {
-      throw badRequest('INVALID_TASK_CONFIG', `「${field.label}」不能大于 ${field.max}`)
+      throw badRequest(
+        'INVALID_TASK_CONFIG',
+        serverT(`「${field.label}」不能大于 ${field.max}`, `"${field.label}" must be at most ${field.max}`),
+      )
     }
     return value
   }
   if (typeof raw !== 'string') {
-    throw badRequest('INVALID_TASK_CONFIG', `「${field.label}」需要是文本`)
+    throw badRequest('INVALID_TASK_CONFIG', serverT(`「${field.label}」需要是文本`, `"${field.label}" must be text`))
   }
-  if (raw.length > 500) throw badRequest('INVALID_TASK_CONFIG', `「${field.label}」过长`)
+  if (raw.length > 500) {
+    throw badRequest('INVALID_TASK_CONFIG', serverT(`「${field.label}」过长`, `"${field.label}" is too long`))
+  }
   return raw
 }
 
@@ -136,7 +244,9 @@ export function applyTaskConfig(taskId: string, current: TaskConfig, patch: Reco
   const task = getTaskMeta(taskId)
   const fieldByKey = new Map(task.configFields.map((field) => [field.key, field]))
   for (const key of Object.keys(patch)) {
-    if (!fieldByKey.has(key)) throw badRequest('INVALID_TASK_CONFIG', `未知配置项：${key}`)
+    if (!fieldByKey.has(key)) {
+      throw badRequest('INVALID_TASK_CONFIG', serverT(`未知配置项：${key}`, `Unknown config option: ${key}`))
+    }
   }
   // 2026-12 改版后搜索打卡每天只需 1 次；把旧版默认配置（30 桌面 + 20 移动）平滑迁移到新的默认 1 次。
   // 只在旧默认值同时出现时迁移，不覆盖用户自己改过的其它次数。

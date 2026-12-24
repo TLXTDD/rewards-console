@@ -258,6 +258,15 @@ async function runE2E() {
     }
     const hasHorizontalOverflow = async () =>
       await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)
+    const assertNoHan = async (label, allowed = []) => {
+      let text = await page.locator('body').innerText()
+      for (const word of [...allowed].sort((a, b) => b.length - a.length)) text = text.split(word).join('')
+      const han = [...new Set(text.match(/[\u4e00-\u9fff]+/g) ?? [])]
+      if (han.length) console.log(`  · ${label} 发现中文片段：${han.slice(0, 20).join(' / ')}`)
+      check(han.length === 0, `${label} 英文模式没有中文残留`)
+    }
+    const waitForHtmlLang = async (language) =>
+      await page.waitForFunction((lang) => document.documentElement.lang === lang, language)
 
     // ---------------------------------------------------------------------
     // 1. 首次初始化与空概览
@@ -289,6 +298,66 @@ async function runE2E() {
       const demoSeed = await context.request.post(`${base}/api/demo/seed`)
       check(demoSeed.status() === 404, '旧的 /api/demo/seed 入口已删除')
       await shot('01-empty-overview.png')
+    })
+
+    await step('英文空状态：用户菜单切换语言 → 全页面无中文残留 → 切回中文', async () => {
+      await page.locator('.user-menu-trigger').click()
+      await page.locator('.user-pop').waitFor()
+      const [toEnglish] = await Promise.all([
+        page.waitForResponse((response) => response.url() === `${base}/api/settings` && response.request().method() === 'PATCH'),
+        page.getByRole('menuitem', { name: '切换到 English', exact: true }).click(),
+      ])
+      check(toEnglish.status() === 200, '用户菜单切换英文 PATCH /api/settings 返回 200')
+      await page.goto(`${base}/`, { waitUntil: 'networkidle' })
+      await waitForHtmlLang('en-US')
+      check((await page.locator('.nav-label').first().innerText()).toLowerCase() === 'workspace', '刷新后仍保持英文导航')
+      check((await page.evaluate(() => localStorage.getItem('rewards-console.language'))) === 'en-US', '语言偏好写入 localStorage')
+      check((await getJson('/api/settings')).language === 'en-US', '设置接口持久化 en-US')
+      check((await page.locator('.topbar-run').innerText()) === 'Run now', '顶栏按钮切换为 Run now')
+      await assertNoHan('空概览英文')
+      await shot('15-empty-overview-en.png')
+
+      const pages = [
+        ['/accounts', 'Your Rewards accounts'],
+        ['/tasks', 'Task catalog'],
+        ['/schedules', 'No schedules yet—start with a manual run'],
+        ['/runs', 'Every run, fully traceable'],
+        ['/points', 'See where your points come from'],
+        ['/notifications', 'Let it tell you the result'],
+        ['/settings', 'Settings'],
+      ]
+      for (const [pathname, expected] of pages) {
+        await page.goto(`${base}${pathname}`, { waitUntil: 'networkidle' })
+        await page.locator('h1').first().waitFor()
+        const body = await page.locator('body').innerText()
+        check(body.includes(expected), `${pathname} 英文标题/空态为「${expected}」`)
+        check(!(await page.locator('.error-state').count()), `${pathname} 英文模式无错误提示`)
+        // 语言下拉保留各语言的原生名称（简体中文 / English），这是语言选择器的惯例。
+        await assertNoHan(`${pathname} 英文`, ['Server酱', '简体中文'])
+      }
+      await page.goto(`${base}/tasks`, { waitUntil: 'networkidle' })
+      check((await page.locator('.task-card').count()) === 5, '英文任务目录仍有 5 张任务卡')
+      const tasksText = await page.locator('body').innerText()
+      check(
+        ['Session check', 'Daily activities', 'Bing search check-in', 'Activities & streaks', 'Daily tasks'].every((name) =>
+          tasksText.includes(name),
+        ),
+        '任务目录 5 个任务名称均为英文',
+      )
+      await shot('16-empty-tasks-en.png')
+
+      await page.goto(`${base}/`, { waitUntil: 'networkidle' })
+      await page.locator('.user-menu-trigger').click()
+      await page.locator('.user-pop').waitFor()
+      const [toChinese] = await Promise.all([
+        page.waitForResponse((response) => response.url() === `${base}/api/settings` && response.request().method() === 'PATCH'),
+        page.getByRole('menuitem', { name: 'Switch to Chinese', exact: true }).click(),
+      ])
+      check(toChinese.status() === 200, '用户菜单切回中文 PATCH /api/settings 返回 200')
+      await page.goto(`${base}/`, { waitUntil: 'networkidle' })
+      await waitForHtmlLang('zh-CN')
+      check((await page.locator('.nav-label').first().innerText()) === '工作台', '切回中文后侧栏恢复中文')
+      check((await getJson('/api/settings')).language === 'zh-CN', '切回中文已持久化')
     })
 
     // ---------------------------------------------------------------------
@@ -678,19 +747,35 @@ async function runE2E() {
       await page.locator('.auth-card h2').waitFor()
       check((await page.locator('.auth-card h2').innerText()) === '欢迎回来', '退出后回到登录页')
       check((await context.cookies()).length === 0, '退出后会话 Cookie 已清空')
+      // 清掉退出前“密码已更新”的中文 Toast，避免它残留在英文登录页截图/文案巡检里。
+      for (const closeButton of await page.locator('.toast-close').all()) {
+        await closeButton.click().catch(() => {})
+      }
+
+      check((await page.locator('.auth-lang-switch').count()) === 1, '登录页提供语言切换按钮')
+      await page.locator('.auth-lang-switch').click()
+      await waitForHtmlLang('en-US')
+      await page.waitForFunction(() => document.querySelector('.auth-card h2')?.textContent === 'Welcome back')
+      check((await page.locator('.auth-card h2').innerText()) === 'Welcome back', '登录页切换为英文')
+      await assertNoHan('登录页英文', ['中文'])
+      await shot('17-login-en.png')
 
       await page.fill('#auth-username', ADMIN_USER)
       await page.fill('#auth-password', INITIAL_PASSWORD)
-      await page.getByRole('button', { name: '登录', exact: true }).click()
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
       await page.locator('.auth-card .callout').waitFor()
-      check((await page.locator('.auth-card .callout').innerText()).includes('登录没有成功'), '旧密码登录显示失败提示')
+      const loginError = await page.locator('.auth-card .callout').innerText()
+      check(
+        loginError.includes('Sign-in failed') && loginError.includes('Incorrect username or password'),
+        '旧密码在英文登录页显示英文失败提示',
+      )
       check(new URL(page.url()).pathname === '/login', '旧密码失败后仍停留在登录页')
       await page.waitForTimeout(250)
 
       await page.fill('#auth-password', NEW_PASSWORD)
       await Promise.all([
         page.waitForURL(`${base}/`),
-        page.getByRole('button', { name: '登录', exact: true }).click(),
+        page.getByRole('button', { name: 'Sign in', exact: true }).click(),
       ])
       await page.locator('.page-head h1').waitFor()
       await page.waitForFunction(
@@ -698,7 +783,153 @@ async function runE2E() {
         ADMIN_USER,
       )
       check((await page.locator('.page-head h1').innerText()).includes(ADMIN_USER), '新密码登录成功并进入概览')
-      check((await page.locator('.mode-banner').innerText()).includes('浏览器自动执行'), '重新登录后仍显示浏览器自动执行说明')
+      check((await page.locator('.mode-banner').innerText()).includes('Browser automation'), '重新登录后仍显示浏览器自动执行说明')
+      await waitForHtmlLang('en-US')
+      check((await getJson('/api/settings')).language === 'en-US', '登录页选择的英文同步为服务端语言')
+    })
+
+    await step('英文已登录状态：任务/计划/通知/积分页面、英文运行与英文通知，再切回中文', async () => {
+      // 登录页选择的英文已同步到服务端，登录后直接进入英文控制台。
+      check((await page.locator('html').getAttribute('lang')) === 'en-US', '登录后 <html lang> 为 en-US')
+      check((await page.locator('.page-head .eyebrow').innerText()) === "Today's dashboard", '登录后概览为英文')
+      check((await page.locator('.topbar-run').innerText()) === 'Run now', '登录后顶栏为英文 Run now')
+
+      await page.goto(`${base}/settings`, { waitUntil: 'networkidle' })
+      await page.locator('h1').first().waitFor()
+      check((await page.locator('h1').first().innerText()) === 'Settings', '英文设置页标题')
+      check((await page.inputValue('#settings-language')) === 'en-US', '设置页语言下拉为 en-US')
+      const settingsText = await page.locator('body').innerText()
+      check(
+        settingsText.includes('Interface language') &&
+          settingsText.includes('Console language') &&
+          settingsText.includes('Admin & security'),
+        '英文设置页包含语言与安全文案',
+      )
+      await assertNoHan('设置页英文', ['简体中文'])
+      await shot('18-settings-en.png')
+
+      await page.goto(`${base}/tasks`, { waitUntil: 'networkidle' })
+      await page.locator('h1').first().waitFor()
+      check((await page.locator('h1').first().innerText()) === 'Task catalog', '英文任务目录标题')
+      const enTasksText = await page.locator('body').innerText()
+      check(
+        ['Session check', 'Daily activities', 'Bing search check-in', 'Activities & streaks', 'Daily tasks'].every((name) =>
+          enTasksText.includes(name),
+        ),
+        '已连接账号后任务目录仍为英文',
+      )
+      check(
+        enTasksText.includes('Daily searches (desktop): 1') && !enTasksText.includes('1searches'),
+        '英文配置预览数值与单位之间格式正确',
+      )
+      await assertNoHan('任务目录英文')
+      await shot('19-tasks-en.png')
+
+      await page.goto(`${base}/schedules`, { waitUntil: 'networkidle' })
+      await page.locator('h1').first().waitFor()
+      check((await page.locator('body').innerText()).includes('No schedules yet—start with a manual run'), '英文计划空态')
+      await assertNoHan('计划页英文')
+      await page.getByRole('button', { name: 'New schedule', exact: true }).click()
+      const scheduleDialog = page.locator('dialog.modal[open]')
+      await scheduleDialog.waitFor()
+      await page.waitForTimeout(250)
+      const scheduleDialogText = await scheduleDialog.innerText()
+      check(
+        scheduleDialogText.includes('Schedule name') &&
+          scheduleDialogText.includes('Random stagger window (minutes)') &&
+          scheduleDialogText.includes('Stagger preview'),
+        '新建计划对话框为英文',
+      )
+      await assertNoHan('新建计划对话框英文', [ACCOUNT_NAME, SECOND_ACCOUNT_NAME])
+      await shot('20-schedule-dialog-en.png')
+      await scheduleDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await scheduleDialog.waitFor({ state: 'hidden' })
+      await shot('20-schedules-en.png')
+
+      await page.goto(`${base}/notifications`, { waitUntil: 'networkidle' })
+      await page.locator('h1').first().waitFor()
+      check((await page.locator('h1').first().innerText()) === 'Let it tell you the result', '英文通知页标题')
+      const channelText = await page.locator('body').innerText()
+      check(channelText.includes(WEBHOOK_NAME) && channelText.includes('Add notification channel'), '英文通知页展示已有渠道与添加入口')
+      await assertNoHan('通知页英文', ['Server酱', '简体中文', WEBHOOK_NAME, SERVERCHAN_NAME])
+      await shot('21-notifications-en.png')
+
+      await page.goto(`${base}/points`, { waitUntil: 'networkidle' })
+      await page.locator('h1').first().waitFor()
+      check((await page.locator('h1').first().innerText()) === 'See where your points come from', '英文积分页标题')
+      const enPointsText = await page.locator('body').innerText()
+      check(enPointsText.includes('2 accounts ·') && !enPointsText.includes('accountss'), '英文积分页账号数复数格式正确')
+      // 账号头像用账号名首字（小 / 林）作 user data 缩写，其余文案必须全英文。
+      await assertNoHan('积分页英文', [ACCOUNT_NAME, SECOND_ACCOUNT_NAME, '小', '林'])
+      await shot('22-points-en.png')
+
+      // 切到英文后新建一轮运行：服务端生成的摘要、步骤日志、通知都应为英文。
+      const accountsNow = await getJson('/api/accounts')
+      const englishAccount = accountsNow.find((account) => account.name === ACCOUNT_NAME) ?? accountsNow[0]
+      const hooksBeforeEnglishRun = receivedHooks.length
+      const enRunStart = await context.request.post(`${base}/api/runs`, { data: { accountId: englishAccount.id } })
+      check(enRunStart.status() === 201, '英文模式 POST /api/runs 返回 201')
+      const enRun = await enRunStart.json()
+      const enDetail = await poll(async () => {
+        const detail = await getJson(`/api/runs/${enRun.id}`)
+        return ['succeeded', 'partial', 'failed', 'needs_human', 'cancelled', 'interrupted'].includes(detail.run.status)
+          ? detail
+          : null
+      }, '英文运行完成', 12_000)
+      check(enDetail.run.status === 'succeeded', '英文运行成功')
+      // 这个账号今天已成功完成过 5 项任务，运行器的幂等跳过逻辑会生成英文跳过摘要。
+      const enRunSummary = "Today's tasks are already complete, skipped 5"
+      check(enDetail.run.summary === enRunSummary, `英文运行摘要为 ${enRunSummary}`)
+      check(
+        enDetail.logs.some((log) => log.message.includes('Session check already completed today; skipping duplicate run')),
+        '英文运行日志包含英文跳过消息',
+      )
+      check(
+        enDetail.logs.some((log) => log.message.includes(`Run finished · Succeeded · ${enRunSummary}`)),
+        '英文运行结束日志为英文',
+      )
+      const enHook = await poll(() => {
+        const fresh = receivedHooks.slice(hooksBeforeEnglishRun).map((item) => JSON.parse(item.body))
+        return fresh.find((body) => body.event === 'run.succeeded') ?? null
+      }, '英文运行触发英文 Webhook 通知', 8_000)
+      check(
+        enHook.title.includes('Rewards Console · Succeeded') && enHook.title.includes(ACCOUNT_NAME),
+        '英文单账号通知标题为 Rewards Console · Succeeded · 账号',
+      )
+      check(
+        enHook.text.includes('Status: Succeeded') && enHook.text.includes(enRunSummary),
+        '英文单账号通知正文译为英文',
+      )
+
+      await page.goto(`${base}/runs/${enRun.id}`, { waitUntil: 'networkidle' })
+      await page.locator('.detail-topline').waitFor()
+      const enRunBody = await page.locator('body').innerText()
+      check(enRunBody.includes(enRunSummary), '英文运行详情显示英文摘要')
+      check(enRunBody.includes('Run finished · Succeeded'), '英文运行详情显示英文日志')
+      await assertNoHan('英文运行详情', [ACCOUNT_NAME, SECOND_ACCOUNT_NAME, '小', '林'])
+      await shot('23-run-detail-en.png')
+
+      await page.goto(`${base}/runs`, { waitUntil: 'networkidle' })
+      await page.locator('h1').first().waitFor()
+      check((await page.locator('h1').first().innerText()) === 'Every run, fully traceable', '英文运行记录页标题')
+      const newRunRow = page.locator(`a.run-row[href="/runs/${enRun.id}"]`)
+      await newRunRow.waitFor()
+      check((await newRunRow.innerText()).includes(enRunSummary), '英文运行列表展示英文摘要')
+
+      // 英文界面用右上角用户菜单切回中文，验证反向切换并落库。
+      await page.locator('.user-menu-trigger').click()
+      await page.locator('.user-pop').waitFor()
+      const [backToChinese] = await Promise.all([
+        page.waitForResponse((response) => response.url() === `${base}/api/settings` && response.request().method() === 'PATCH'),
+        page.getByRole('menuitem', { name: 'Switch to Chinese', exact: true }).click(),
+      ])
+      check(backToChinese.status() === 200, '英文界面切回中文 PATCH /api/settings 返回 200')
+      await waitForHtmlLang('zh-CN')
+      await page.waitForFunction(() => document.querySelector('.nav-label')?.textContent?.trim() === '工作台')
+      check((await page.locator('.nav-label').first().innerText()) === '工作台', '切回中文后侧栏恢复中文')
+      check((await getJson('/api/settings')).language === 'zh-CN', '切回中文已持久化')
+      const zhRunBody = await page.locator('body').innerText()
+      check(zhRunBody.includes(enRunSummary), '英文历史运行摘要保留生成时语言，不被改写')
     })
 
     await step('最终检查：没有 console error、没有 5xx', async () => {

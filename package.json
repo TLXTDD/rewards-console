@@ -16,7 +16,8 @@
     "start": "pnpm --filter @rewards-console/server start",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm --filter @rewards-console/server test",
-    "e2e": "node scripts/e2e.mjs"
+    "e2e": "node scripts/e2e.mjs",
+    "i18n:check": "node scripts/check-i18n.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

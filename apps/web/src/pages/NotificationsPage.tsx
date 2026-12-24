@@ -18,6 +18,7 @@ import {
 import { api, getErrorMessage } from '../lib/api'
 import { NOTIFICATION_EVENT_OPTIONS, NOTIFICATION_TYPE_OPTIONS } from '../lib/constants'
 import { cn } from '../lib/cn'
+import { useI18n } from '../i18n'
 
 const CHANNEL_LABEL: Record<NotificationType, string> = {
   webhook: 'Webhook',
@@ -59,6 +60,8 @@ function eventTone(event: NotificationEvent): 'success' | 'warning' | 'danger' |
 export function NotificationsPage() {
   const queryClient = useQueryClient()
   const toast = useToast()
+  const { t, language } = useI18n()
+  const listSeparator = language === 'en-US' ? ', ' : '、'
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<NotificationChannelDto | null>(null)
   const [togglingId, setTogglingId] = useState<string | null>(null)
@@ -90,7 +93,12 @@ export function NotificationsPage() {
     try {
       await api.patch<NotificationChannelDto>(`/api/notifications/${channel.id}`, { enabled: !channel.enabled })
       await queryClient.invalidateQueries({ queryKey: ['notifications'] })
-      toast.push(channel.enabled ? `已停用「${channel.name}」` : `已启用「${channel.name}」`, 'success')
+      toast.push(
+        channel.enabled
+          ? t('已停用「{name}」', { name: channel.name })
+          : t('已启用「{name}」', { name: channel.name }),
+        'success',
+      )
     } catch (caught) {
       toast.push(getErrorMessage(caught), 'error')
     } finally {
@@ -103,7 +111,7 @@ export function NotificationsPage() {
     setTestingId(channel.id)
     try {
       await api.post(`/api/notifications/${channel.id}/test`)
-      toast.push(`已向「${channel.name}」发送测试通知`, 'success')
+      toast.push(t('已向「{name}」发送测试通知', { name: channel.name }), 'success')
     } catch (caught) {
       toast.push(getErrorMessage(caught), 'error')
     } finally {
@@ -116,7 +124,7 @@ export function NotificationsPage() {
     setDeleteBusy(true)
     try {
       await api.delete(`/api/notifications/${deleteTarget.id}`)
-      toast.push('通知渠道已删除', 'success')
+      toast.push(t('通知渠道已删除'), 'success')
       setDeleteTarget(null)
       await queryClient.invalidateQueries({ queryKey: ['notifications'] })
     } catch (caught) {
@@ -128,12 +136,14 @@ export function NotificationsPage() {
 
   const header = (
     <PageHeader
-      eyebrow="通知"
-      title="让它来告诉你结果"
-      description="运行成功、部分完成、失败或需要你处理时，把结果发送到 Server酱、PushPlus、企业微信、钉钉、飞书、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、邮件或 Webhook。配置只在服务端加密保存，页面不会回显密钥。"
+      eyebrow={t('通知')}
+      title={t('让它来告诉你结果')}
+      description={t(
+        '运行成功、部分完成、失败或需要你处理时，把结果发送到 Server酱、PushPlus、企业微信、钉钉、飞书、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、邮件或 Webhook。配置只在服务端加密保存，页面不会回显密钥。',
+      )}
       actions={
         <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={openCreate}>
-          添加通知渠道
+          {t('添加通知渠道')}
         </Button>
       }
     />
@@ -167,11 +177,11 @@ export function NotificationsPage() {
         <div className="card">
           <EmptyState
             icon={<Bell size={26} aria-hidden="true" />}
-            title="还没有通知渠道"
-            description="添加一个渠道，之后就不用一直盯着运行记录。失败或需要你处理时，它会来通知你。"
+            title={t('还没有通知渠道')}
+            description={t('添加一个渠道，之后就不用一直盯着运行记录。失败或需要你处理时，它会来通知你。')}
             action={
               <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={openCreate}>
-                添加第一个渠道
+                {t('添加第一个渠道')}
               </Button>
             }
           />
@@ -187,14 +197,20 @@ export function NotificationsPage() {
                 <div className="channel-copy">
                   <div className="channel-title-row">
                     <h2>{channel.name}</h2>
-                    <Pill tone={channel.enabled ? 'success' : 'muted'}>{channel.enabled ? '已启用' : '已停用'}</Pill>
+                    <Pill tone={channel.enabled ? 'success' : 'muted'}>
+                      {channel.enabled ? t('已启用') : t('已停用')}
+                    </Pill>
                   </div>
                   <p>
-                    {CHANNEL_LABEL[channel.type] ?? channel.type} · 已配置 {channel.configuredFields.length} 个字段
+                    {t(CHANNEL_LABEL[channel.type] ?? channel.type)} ·{' '}
+                    {t('已配置 {count} 个字段', { count: channel.configuredFields.length })}
                   </p>
                 </div>
                 <Switch
-                  label={`${channel.enabled ? '停用' : '启用'}渠道 ${channel.name}`}
+                  label={t('{action}渠道 {name}', {
+                    action: t(channel.enabled ? '停用' : '启用'),
+                    name: channel.name,
+                  })}
                   checked={channel.enabled}
                   onChange={() => void handleToggle(channel)}
                   disabled={togglingId === channel.id}
@@ -202,14 +218,14 @@ export function NotificationsPage() {
               </div>
 
               <div className="channel-events">
-                <span className="channel-label">通知事件</span>
+                <span className="channel-label">{t('通知事件')}</span>
                 <div className="channel-event-pills">
                   {channel.events.length === 0 ? (
-                    <span className="muted-text">未订阅任何事件，只能手动发送测试</span>
+                    <span className="muted-text">{t('未订阅任何事件，只能手动发送测试')}</span>
                   ) : (
                     channel.events.map((event) => (
                       <Pill key={event} tone={eventTone(event)}>
-                        {NOTIFICATION_EVENT_OPTIONS.find((option) => option.value === event)?.label ?? event}
+                        {t(NOTIFICATION_EVENT_OPTIONS.find((option) => option.value === event)?.label ?? event)}
                       </Pill>
                     ))
                   )}
@@ -219,7 +235,7 @@ export function NotificationsPage() {
               <div className="channel-foot">
                 <span className="channel-security">
                   <span className="channel-security-dot" aria-hidden="true" />
-                  配置已加密保存，不在页面回显
+                  {t('配置已加密保存，不在页面回显')}
                 </span>
                 <div className="channel-actions">
                   <Button
@@ -229,13 +245,16 @@ export function NotificationsPage() {
                     loading={testingId === channel.id}
                     onClick={() => void handleTest(channel)}
                   >
-                    发送测试
+                    {t('发送测试')}
                   </Button>
-                  <IconButton label={`编辑通知渠道 ${channel.name}`} onClick={() => openEdit(channel)}>
+                  <IconButton
+                    label={t('编辑通知渠道 {name}', { name: channel.name })}
+                    onClick={() => openEdit(channel)}
+                  >
                     <Pencil size={16} aria-hidden="true" />
                   </IconButton>
                   <IconButton
-                    label={`删除通知渠道 ${channel.name}`}
+                    label={t('删除通知渠道 {name}', { name: channel.name })}
                     variant="danger"
                     onClick={() => setDeleteTarget(channel)}
                   >
@@ -249,7 +268,10 @@ export function NotificationsPage() {
       )}
 
       <p className="page-note">
-        通知由服务端在每轮运行结束后异步发送，最多等待约 8 秒（SMTP 为 15 秒）且不会改变运行结果。目前支持 {NOTIFICATION_TYPE_OPTIONS.map((option) => option.label).join('、')}。
+        {t(
+          '通知由服务端在每轮运行结束后异步发送，最多等待约 8 秒（SMTP 为 15 秒）且不会改变运行结果。目前支持 {types}。',
+          { types: NOTIFICATION_TYPE_OPTIONS.map((option) => t(option.label)).join(listSeparator) },
+        )}
       </p>
 
       <NotificationDialog
@@ -262,9 +284,13 @@ export function NotificationsPage() {
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => void handleDelete()}
-        title={deleteTarget ? `删除通知渠道「${deleteTarget.name}」？` : '删除通知渠道？'}
-        description="删除后，这个渠道不会再收到任何运行事件；已发送的消息不会受影响。"
-        confirmLabel="删除渠道"
+        title={
+          deleteTarget
+            ? t('删除通知渠道「{name}」？', { name: deleteTarget.name })
+            : t('删除通知渠道？')
+        }
+        description={t('删除后，这个渠道不会再收到任何运行事件；已发送的消息不会受影响。')}
+        confirmLabel={t('删除渠道')}
         busy={deleteBusy}
       />
     </div>

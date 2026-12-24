@@ -1,3 +1,4 @@
+import { serverT } from '../i18n'
 import type { Db } from '../db/database'
 import { AppError, conflict } from '../lib/errors'
 import { hashPassword, hashToken, newId, randomToken, verifyPassword } from '../lib/crypto'
@@ -52,7 +53,9 @@ export class AuthService {
   }
 
   setup(username: string, password: string): { user: AuthUser; token: string } {
-    if (!this.setupRequired()) throw conflict('SETUP_COMPLETE', '管理员已经初始化过，请直接登录')
+    if (!this.setupRequired()) {
+      throw conflict('SETUP_COMPLETE', serverT('管理员已经初始化过，请直接登录', 'The administrator has already been set up; please sign in'))
+    }
     const now = nowIso()
     const id = newId('usr')
     const row: UserRow = {
@@ -75,7 +78,11 @@ export class AuthService {
     const failure = this.failures.get(key)
     if (failure && failure.blockedUntil > now) {
       const seconds = Math.ceil((failure.blockedUntil - now) / 1000)
-      throw new AppError(429, 'LOGIN_THROTTLED', `尝试次数过多，请在 ${seconds} 秒后再试`)
+      throw new AppError(
+        429,
+        'LOGIN_THROTTLED',
+        serverT(`尝试次数过多，请在 ${seconds} 秒后再试`, `Too many attempts; please try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`),
+      )
     }
     if (failure && failure.blockedUntil > 0 && failure.blockedUntil <= now) this.failures.delete(key)
 
@@ -88,7 +95,7 @@ export class AuthService {
         current.count = 0
       }
       this.failures.set(key, current)
-      throw new AppError(401, 'INVALID_CREDENTIALS', '用户名或密码不正确')
+      throw new AppError(401, 'INVALID_CREDENTIALS', serverT('用户名或密码不正确', 'Incorrect username or password'))
     }
     this.failures.delete(key)
     const token = this.createSession(row.id)
@@ -140,9 +147,9 @@ export class AuthService {
 
   changePassword(userId: string, currentPassword: string, newPassword: string): void {
     const row = this.db.prepare('SELECT * FROM users WHERE id = ?').get(userId) as UserRow | undefined
-    if (!row) throw new AppError(401, 'UNAUTHORIZED', '请先登录')
+    if (!row) throw new AppError(401, 'UNAUTHORIZED', serverT('请先登录', 'Please sign in first'))
     if (!verifyPassword(currentPassword, row.password_hash)) {
-      throw new AppError(400, 'INVALID_PASSWORD', '当前密码不正确')
+      throw new AppError(400, 'INVALID_PASSWORD', serverT('当前密码不正确', 'Current password is incorrect'))
     }
     this.db
       .prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?')

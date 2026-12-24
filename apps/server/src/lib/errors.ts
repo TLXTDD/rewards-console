@@ -1,4 +1,5 @@
 import type { ZodType } from 'zod'
+import { localizeValidationMessage, serverT } from '../i18n'
 
 export class AppError extends Error {
   readonly statusCode: number
@@ -16,15 +17,15 @@ export function badRequest(code: string, message: string): AppError {
   return new AppError(400, code, message)
 }
 
-export function unauthorized(message = '请先登录'): AppError {
+export function unauthorized(message = serverT('请先登录', 'Please sign in first')): AppError {
   return new AppError(401, 'UNAUTHORIZED', message)
 }
 
-export function forbidden(message = '无权执行该操作'): AppError {
+export function forbidden(message = serverT('无权执行该操作', 'You are not allowed to perform this action')): AppError {
   return new AppError(403, 'FORBIDDEN', message)
 }
 
-export function notFound(message = '资源不存在'): AppError {
+export function notFound(message = serverT('资源不存在', 'Resource not found')): AppError {
   return new AppError(404, 'NOT_FOUND', message)
 }
 
@@ -40,15 +41,20 @@ export function parseInput<T>(schema: ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input)
   if (!result.success) {
     const issue = result.error.issues[0]
-    const pathLabel = issue?.path?.length ? `（${issue.path.join('.')}）` : ''
-    throw badRequest('VALIDATION_ERROR', `${issue?.message ?? '输入不合法'}${pathLabel}`)
+    const fieldPath = issue?.path?.length ? issue.path.join('.') : ''
+    const issueMessage = localizeValidationMessage(issue?.message ?? '输入不合法')
+    const message = serverT(
+      `${issueMessage}${fieldPath ? `（${fieldPath}）` : ''}`,
+      `${issueMessage}${fieldPath ? ` (${fieldPath})` : ''}`,
+    )
+    throw badRequest('VALIDATION_ERROR', message)
   }
   return result.data
 }
 
 export class AbortRunError extends Error {
   constructor() {
-    super('运行已取消')
+    super(serverT('运行已取消', 'Run cancelled'))
     this.name = 'AbortRunError'
   }
 }

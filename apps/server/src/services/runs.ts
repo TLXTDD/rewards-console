@@ -11,10 +11,12 @@ import type {
   StepStatus,
   TaskConfig,
 } from '@rewards-console/contracts'
-import { isTerminalRunStatus, runStatusLabels } from '@rewards-console/contracts'
+import { isTerminalRunStatus } from '@rewards-console/contracts'
+import { serverT } from '../i18n'
 import type { Db } from '../db/database'
 import { parseJson } from '../db/database'
 import { AppError, AbortRunError, badRequest, conflict, errorMessage, notFound } from '../lib/errors'
+import { runStatusLabel } from '../lib/labels'
 import type { RunEventBus } from '../lib/event-bus'
 import { newId } from '../lib/crypto'
 import { dateKeyInTimezone, nowIso } from '../lib/time'
@@ -108,6 +110,11 @@ function taskName(taskId: string): string {
   }
 }
 
+/** 英文积分短语：1 point / N points。 */
+function pointsPhrase(points: number): string {
+  return `${points} ${points === 1 ? 'point' : 'points'}`
+}
+
 export class RunManager {
   private readonly active = new Map<string, ActiveEntry>()
   private tickScheduled = false
@@ -127,15 +134,19 @@ export class RunManager {
     for (const row of running) {
       db.prepare(
         `UPDATE run_steps SET status = 'cancelled', finished_at = COALESCE(finished_at, ?), message = CASE
-           WHEN status IN ('queued','running') THEN '服务重启，步骤被中断'
+           WHEN status IN ('queued','running') THEN ?
            ELSE message
          END
          WHERE run_id = ? AND status IN ('queued','running')`,
-      ).run(now, row.id)
+      ).run(now, serverT('服务重启，步骤被中断', 'Service restarted; step was interrupted'), row.id)
       db.prepare(
-        "UPDATE runs SET status = 'interrupted', finished_at = ?, error = COALESCE(error, '服务重启，运行被中断') WHERE id = ?",
-      ).run(now, row.id)
-      const logId = this.appendLog(row.id, 'warn', '服务重启，这次运行被标记为中断')
+        "UPDATE runs SET status = 'interrupted', finished_at = ?, error = COALESCE(error, ?) WHERE id = ?",
+      ).run(now, serverT('服务重启，运行被中断', 'Service restarted; run was interrupted'), row.id)
+      const logId = this.appendLog(
+        row.id,
+        'warn',
+        serverT('服务重启，这次运行被标记为中断', 'Service restarted; this run was marked as interrupted'),
+      )
       if (logId === undefined) {
         // appendLog 已负责发布事件；没有订阅者时再发布一次也无副作用。
       }
@@ -202,15 +213,15 @@ export class RunManager {
       const row = this.deps.db.prepare('SELECT * FROM runs WHERE id = ?').get(runId) as RunRow | undefined
       if (!row || row.status !== 'running') return
       const now = nowIso()
-      const message = `运行器异常：${errorMessage(error)}`
+      const message = serverT(`运行器异常：${errorMessage(error)}`, `Runner error: ${errorMessage(error)}`)
       this.deps.db
         .prepare(
-          "UPDATE run_steps SET status = 'cancelled', finished_at = ?, message = '运行器异常，步骤未完成' WHERE run_id = ? AND status NOT IN ('success','partial','skipped','failed','needs_human','cancelled')",
+          "UPDATE run_steps SET status = 'cancelled', finished_at = ?, message = ? WHERE run_id = ? AND status NOT IN ('success','partial','skipped','failed','needs_human','cancelled')",
         )
-        .run(now, runId)
+        .run(now, serverT('运行器异常，步骤未完成', 'Runner error; step did not finish'), runId)
       this.deps.db
-        .prepare("UPDATE runs SET status = 'failed', finished_at = ?, error = ?, summary = '运行器异常' WHERE id = ?")
-        .run(now, message, runId)
+        .prepare("UPDATE runs SET status = 'failed', finished_at = ?, error = ?, summary = ? WHERE id = ?")
+        .run(now, message, serverT('运行器异常', 'Runner error'), runId)
       this.appendLog(runId, 'error', message)
       this.deps.bus.emit(runId)
       this.notifyFinished(runId)
@@ -280,13 +291,13 @@ export class RunManager {
 
   getRunDto(runId: string): RunDto {
     const row = this.getRunRow(runId)
-    if (!row) throw notFound('运行记录不存在')
+    if (!row) throw notFound(serverT('运行记录不存在', 'Run record not found'))
     return this.toRunDto(row)
   }
 
   getDetail(runId: string): RunDetailDto {
     const row = this.getRunRow(runId)
-    if (!row) throw notFound('运行记录不存在')
+    if (!row) throw notFound(serverT('运行记录不存在', 'Run record not found'))
     const logs = this.deps.db.prepare('SELECT * FROM logs WHERE run_id = ? ORDER BY id ASC').all(runId) as LogRow[]
     return {
       run: this.toRunDto(row),
@@ -318,21 +329,29 @@ export class RunManager {
     const active = this.deps.db
       .prepare("SELECT id FROM runs WHERE account_id = ? AND status IN ('queued','running') LIMIT 1")
       .get(accountId) as { id: string } | undefined
-    if (active) throw conflict('ACCOUNT_BUSY', '该账号已有排队或运行中的任务，请稍候')
+    if (active) {
+      throw conflict('ACCOUNT_BUSY', serverT('该账号已有排队或运行中的任务，请稍候', 'This account already has a queued or running task; please wait'))
+    }
   }
 
   enqueue(input: EnqueueInput): RunDto {
     const account = this.deps.accounts.requireRow(input.accountId)
-    if (account.enabled !== 1) throw conflict('ACCOUNT_DISABLED', '这个账号已停用，请先启用或重新连接')
+    if (account.enabled !== 1) {
+      throw conflict('ACCOUNT_DISABLED', serverT('这个账号已停用，请先启用或重新连接', 'This account is disabled; enable it or reconnect first'))
+    }
     this.assertNoActiveRun(account.id)
 
     let taskIds: string[]
     if (input.taskIds !== undefined) {
       taskIds = assertKnownTaskIds(input.taskIds)
-      if (taskIds.length === 0) throw badRequest('NO_TASKS', '请至少选择一个要执行的任务')
+      if (taskIds.length === 0) {
+        throw badRequest('NO_TASKS', serverT('请至少选择一个要执行的任务', 'Select at least one task to run'))
+      }
     } else {
       taskIds = getEnabledTaskIds(this.deps.db, account.id)
-      if (taskIds.length === 0) throw badRequest('NO_TASKS_ENABLED', '这个账号还没有启用任务，请先在任务页启用')
+      if (taskIds.length === 0) {
+        throw badRequest('NO_TASKS_ENABLED', serverT('这个账号还没有启用任务，请先在任务页启用', 'This account has no enabled tasks; enable some on the Tasks page first'))
+      }
     }
 
     const now = nowIso()
@@ -380,7 +399,7 @@ export class RunManager {
         `INSERT INTO run_batches (id, source, schedule_id, name, created_at)
          VALUES (?, 'manual', NULL, ?, ?)`,
       )
-      .run(batchId, input.name?.trim() || '立即运行', nowIso())
+      .run(batchId, input.name?.trim() || serverT('立即运行', 'Run now'), nowIso())
     const runs: RunDto[] = []
     const failures: RunBatchResult['failures'] = []
     for (const accountId of accountIds) {
@@ -403,22 +422,24 @@ export class RunManager {
 
   async cancelRun(runId: string): Promise<RunDto> {
     const row = this.getRunRow(runId)
-    if (!row) throw notFound('运行记录不存在')
+    if (!row) throw notFound(serverT('运行记录不存在', 'Run record not found'))
     if (isTerminalRunStatus(row.status)) {
-      throw conflict('RUN_NOT_ACTIVE', '这次运行已经结束，不能取消')
+      throw conflict('RUN_NOT_ACTIVE', serverT('这次运行已经结束，不能取消', 'This run has already finished and cannot be cancelled'))
     }
     if (row.status === 'queued') {
       const now = nowIso()
+      const cancelledMessage = serverT('运行已取消', 'Run cancelled')
+      const cancelledSummary = serverT('已取消', 'Cancelled')
       const cancel = this.deps.db.transaction(() => {
         this.deps.db
-          .prepare("UPDATE runs SET status = 'cancelled', finished_at = ?, error = '运行已取消', summary = '已取消' WHERE id = ? AND status = 'queued'")
-          .run(now, runId)
+          .prepare("UPDATE runs SET status = 'cancelled', finished_at = ?, error = ?, summary = ? WHERE id = ? AND status = 'queued'")
+          .run(now, cancelledMessage, cancelledSummary, runId)
         this.deps.db
-          .prepare("UPDATE run_steps SET status = 'cancelled', finished_at = ?, message = '运行已取消' WHERE run_id = ? AND status = 'queued'")
-          .run(now, runId)
+          .prepare("UPDATE run_steps SET status = 'cancelled', finished_at = ?, message = ? WHERE run_id = ? AND status = 'queued'")
+          .run(now, cancelledMessage, runId)
       })
       cancel()
-      this.appendLog(runId, 'warn', '运行在开始前被取消')
+      this.appendLog(runId, 'warn', serverT('运行在开始前被取消', 'Run cancelled before it started'))
       this.deps.bus.emit(runId)
       // 批次里的排队运行被取消后，可能已经是该批次最后一个结束的成员。
       this.notifyFinished(runId)
@@ -427,7 +448,7 @@ export class RunManager {
 
     const entry = this.active.get(runId)
     if (entry) {
-      this.appendLog(runId, 'warn', '收到取消请求，正在停止当前任务…')
+      this.appendLog(runId, 'warn', serverT('收到取消请求，正在停止当前任务…', 'Cancellation requested; stopping the current task…'))
       entry.controller.abort()
       this.deps.bus.emit(runId)
       return this.getRunDto(runId)
@@ -435,17 +456,19 @@ export class RunManager {
 
     // 没有活动 worker 的 running 记录不应永远悬空。
     const now = nowIso()
+    const cancelledMessage = serverT('运行已取消', 'Run cancelled')
+    const cancelledSummary = serverT('已取消', 'Cancelled')
     this.deps.db
-      .prepare("UPDATE runs SET status = 'cancelled', finished_at = ?, error = '运行已取消', summary = '已取消' WHERE id = ?")
-      .run(now, runId)
-    this.appendLog(runId, 'warn', '运行已取消')
+      .prepare("UPDATE runs SET status = 'cancelled', finished_at = ?, error = ?, summary = ? WHERE id = ?")
+      .run(now, cancelledMessage, cancelledSummary, runId)
+    this.appendLog(runId, 'warn', cancelledMessage)
     this.deps.bus.emit(runId)
     return this.getRunDto(runId)
   }
 
   retryRun(runId: string): RunDto {
     const row = this.getRunRow(runId)
-    if (!row) throw notFound('运行记录不存在')
+    if (!row) throw notFound(serverT('运行记录不存在', 'Run record not found'))
     return this.enqueue({
       accountId: row.account_id,
       taskIds: parseJson<string[]>(row.task_ids_json, []),
@@ -494,9 +517,9 @@ export class RunManager {
     const active = this.deps.db.prepare('SELECT * FROM run_steps WHERE run_id = ?').all(runId) as StepRow[]
     this.deps.db
       .prepare(
-        "UPDATE run_steps SET status = 'skipped', finished_at = ?, message = '前置检查未通过，任务未执行' WHERE run_id = ? AND status NOT IN ('success','partial','skipped','failed','needs_human','cancelled')",
+        "UPDATE run_steps SET status = 'skipped', finished_at = ?, message = ? WHERE run_id = ? AND status NOT IN ('success','partial','skipped','failed','needs_human','cancelled')",
       )
-      .run(now, runId)
+      .run(now, serverT('前置检查未通过，任务未执行', 'Pre-check failed; task was not executed'), runId)
     this.deps.db
       .prepare(
         `UPDATE runs SET status = ?, finished_at = ?, error = ?, summary = ?, needs_human_reason = ?
@@ -525,16 +548,29 @@ export class RunManager {
     if (!account) return
 
     if (account.enabled !== 1) {
-      this.finishEarly(runId, account, 'failed', '账号已停用，本轮任务未执行', '账号已停用')
+      this.finishEarly(
+        runId,
+        account,
+        'failed',
+        serverT('账号已停用，本轮任务未执行', 'Account is disabled; tasks were not run this round'),
+        serverT('账号已停用', 'Account disabled'),
+      )
       return
     }
     if (account.session_state !== 'connected') {
       const text = account.session_state === 'needs_human'
-        ? account.session_message || '账号需要人工处理，请先在账号页完成连接'
-        : '账号尚未连接，请先在账号页完成登录/连接'
+        ? account.session_message ||
+          serverT('账号需要人工处理，请先在账号页完成连接', 'Account needs attention; complete the connection on the Accounts page first')
+        : serverT('账号尚未连接，请先在账号页完成登录/连接', 'Account is not connected; sign in or connect on the Accounts page first')
       this.deps.accounts.setSessionState(account.id, 'needs_human', text, { checkedNow: true })
       account = this.deps.accounts.requireRow(account.id)
-      this.finishEarly(runId, account, 'needs_human', `${text}；本轮任务未执行`, '等待人工处理')
+      this.finishEarly(
+        runId,
+        account,
+        'needs_human',
+        serverT(`${text}；本轮任务未执行`, `${text}; tasks were not run this round`),
+        serverT('等待人工处理', 'Waiting for manual attention'),
+      )
       return
     }
 
@@ -547,8 +583,8 @@ export class RunManager {
         await this.finalizeCancelled(runId, account)
         return
       }
-      const message = `无法启动浏览器：${errorMessage(error)}`
-      this.finishEarly(runId, account, 'failed', message, '浏览器会话启动失败')
+      const message = serverT(`无法启动浏览器：${errorMessage(error)}`, `Unable to start browser: ${errorMessage(error)}`)
+      this.finishEarly(runId, account, 'failed', message, serverT('浏览器会话启动失败', 'Browser session failed to start'))
       return
     }
 
@@ -572,9 +608,21 @@ export class RunManager {
           .get(account.id, step.task_id, dayKey)
         if (completed) {
           this.deps.db
-            .prepare("UPDATE run_steps SET status = 'skipped', started_at = COALESCE(started_at, ?), finished_at = ?, message = '今日已完成，跳过重复执行' WHERE id = ?")
-            .run(nowIso(), nowIso(), step.id)
-          this.appendLog(runId, 'info', `↷ ${step.task_name} 今日已完成，跳过重复执行`)
+            .prepare("UPDATE run_steps SET status = 'skipped', started_at = COALESCE(started_at, ?), finished_at = ?, message = ? WHERE id = ?")
+            .run(
+              nowIso(),
+              nowIso(),
+              serverT('今日已完成，跳过重复执行', 'Already completed today; skipping duplicate run'),
+              step.id,
+            )
+          this.appendLog(
+            runId,
+            'info',
+            serverT(
+              `↷ ${step.task_name} 今日已完成，跳过重复执行`,
+              `↷ ${step.task_name} already completed today; skipping duplicate run`,
+            ),
+          )
           continue
         }
 
@@ -582,7 +630,7 @@ export class RunManager {
         this.deps.db
           .prepare("UPDATE run_steps SET status = 'running', started_at = ?, finished_at = NULL, message = '' WHERE id = ?")
           .run(now, step.id)
-        this.appendLog(runId, 'info', `开始 · ${step.task_name}`)
+        this.appendLog(runId, 'info', serverT(`开始 · ${step.task_name}`, `Started · ${step.task_name}`))
 
         let config: TaskConfig = {}
         let definition: TaskDefinition | null = null
@@ -595,7 +643,7 @@ export class RunManager {
           configError = {
             status: 'failed',
             code: 'INVALID_TASK_CONFIG',
-            message: `任务配置不合法：${errorMessage(error)}`,
+            message: serverT(`任务配置不合法：${errorMessage(error)}`, `Invalid task config: ${errorMessage(error)}`),
           }
         }
 
@@ -623,11 +671,11 @@ export class RunManager {
             result = {
               status: 'failed',
               code: 'TASK_EXCEPTION',
-              message: `任务执行异常：${errorMessage(error)}`,
+              message: serverT(`任务执行异常：${errorMessage(error)}`, `Task execution error: ${errorMessage(error)}`),
             }
           }
         } else {
-          result = { status: 'failed', code: 'UNKNOWN_TASK', message: '未知任务' }
+          result = { status: 'failed', code: 'UNKNOWN_TASK', message: serverT('未知任务', 'Unknown task') }
         }
 
         if (signal.aborted) {
@@ -703,9 +751,18 @@ export class RunManager {
           const rest = steps.slice(index + 1)
           if (rest.length > 0) {
             this.deps.db
-              .prepare("UPDATE run_steps SET status = 'skipped', finished_at = ?, message = '前序任务需要人工处理，未执行' WHERE run_id = ? AND position > ? AND status = 'queued'")
-              .run(nowIso(), runId, step.position)
-            this.appendLog(runId, 'warn', '已暂停这个账号的后续任务，请人工处理后重试')
+              .prepare("UPDATE run_steps SET status = 'skipped', finished_at = ?, message = ? WHERE run_id = ? AND position > ? AND status = 'queued'")
+              .run(
+                nowIso(),
+                serverT('前序任务需要人工处理，未执行', 'Previous task needs attention; not executed'),
+                runId,
+                step.position,
+              )
+            this.appendLog(
+              runId,
+              'warn',
+              serverT('已暂停这个账号的后续任务，请人工处理后重试', 'Paused remaining tasks for this account; retry after handling them manually'),
+            )
           }
           break
         }
@@ -721,41 +778,57 @@ export class RunManager {
         needs_human: finalSteps.filter((s) => s.status === 'needs_human').length,
         cancelled: finalSteps.filter((s) => s.status === 'cancelled').length,
       }
+      const completedCount = counts.success + counts.skipped
+      const cancelledSummary = serverT('运行已取消', 'Run cancelled')
       let status: RunStatus
       let summary: string
       let error: string | null = null
       let needsReason: string | null = null
       if (signal.aborted || counts.cancelled > 0) {
         status = 'cancelled'
-        summary = '运行已取消'
-        error = '运行已取消'
+        summary = cancelledSummary
+        error = cancelledSummary
       } else if (counts.needs_human > 0) {
         const step = finalSteps.find((s) => s.status === 'needs_human')
         status = 'needs_human'
-        summary = '等待人工处理'
-        error = step?.message ?? '需要人工处理'
+        summary = serverT('等待人工处理', 'Waiting for manual attention')
+        error = step?.message ?? serverT('需要人工处理', 'Manual attention required')
         needsReason = error
       } else if (counts.failed > 0 || counts.partial > 0) {
         const failedStep = finalSteps.find((s) => s.status === 'failed')
-        const partialStep = finalSteps.find((s) => s.status === 'partial')
-        const hasProgress = counts.success + counts.skipped + counts.partial > 0
         const allFailed = counts.success + counts.skipped + counts.partial === 0
         status = allFailed ? 'failed' : 'partial'
-        summary = `完成 ${counts.success + counts.skipped} 项${counts.partial > 0 ? `，部分完成 ${counts.partial} 项` : ''}${counts.failed > 0 ? `，失败 ${counts.failed} 项` : ''}${earned > 0 ? `，+${earned} 积分` : ''}`
-        error = allFailed ? (failedStep?.message ?? '任务失败') : null
-        void partialStep
+        const zhSummary = `完成 ${completedCount} 项${counts.partial > 0 ? `，部分完成 ${counts.partial} 项` : ''}${counts.failed > 0 ? `，失败 ${counts.failed} 项` : ''}${earned > 0 ? `，+${earned} 积分` : ''}`
+        const enParts = [
+          completedCount > 0 ? `completed ${completedCount} ${completedCount === 1 ? 'task' : 'tasks'}` : '',
+          counts.partial > 0 ? `${counts.partial} partially completed` : '',
+          counts.failed > 0 ? `${counts.failed} failed` : '',
+          earned > 0 ? `+${pointsPhrase(earned)}` : '',
+        ].filter(Boolean)
+        const enSummary = enParts.join(', ').replace(/^./, (first) => first.toUpperCase())
+        summary = serverT(zhSummary, enSummary)
+        error = allFailed ? (failedStep?.message ?? serverT('任务失败', 'Task failed')) : null
       } else if (counts.success + counts.skipped === 0) {
         status = 'failed'
-        summary = '没有任务可执行'
-        error = '没有任务可执行'
+        summary = serverT('没有任务可执行', 'No tasks to run')
+        error = summary
       } else {
         status = 'succeeded'
-        summary = `${counts.success > 0 ? `完成 ${counts.success} 项任务` : '今日任务已完成'}${counts.skipped > 0 ? `，跳过 ${counts.skipped} 项` : ''}${earned > 0 ? `，+${earned} 积分` : ''}`
+        const zhSummary = `${counts.success > 0 ? `完成 ${counts.success} 项任务` : '今日任务已完成'}${counts.skipped > 0 ? `，跳过 ${counts.skipped} 项` : ''}${earned > 0 ? `，+${earned} 积分` : ''}`
+        const enParts = [
+          counts.success > 0
+            ? `completed ${counts.success} ${counts.success === 1 ? 'task' : 'tasks'}`
+            : "today's tasks are already complete",
+          counts.skipped > 0 ? `skipped ${counts.skipped}` : '',
+          earned > 0 ? `+${pointsPhrase(earned)}` : '',
+        ].filter(Boolean)
+        const enSummary = enParts.join(', ').replace(/^./, (first) => first.toUpperCase())
+        summary = serverT(zhSummary, enSummary)
       }
       if (signal.aborted && counts.needs_human > 0) {
         status = 'cancelled'
-        summary = '运行已取消'
-        error = '运行已取消'
+        summary = cancelledSummary
+        error = cancelledSummary
         needsReason = null
       }
 
@@ -767,7 +840,14 @@ export class RunManager {
         .run(status, finishedAt, error, summary, needsReason, runId)
       this.deps.db.prepare('UPDATE accounts SET last_run_at = ? WHERE id = ?').run(finishedAt, account.id)
       if (status !== 'cancelled') this.recordSnapshot(account.id, 'run')
-      this.appendLog(runId, 'info', `本轮运行结束 · ${runStatusLabels[status]} · ${summary}`)
+      this.appendLog(
+        runId,
+        'info',
+        serverT(
+          `本轮运行结束 · ${runStatusLabel(status)} · ${summary}`,
+          `Run finished · ${runStatusLabel(status)} · ${summary}`,
+        ),
+      )
       this.deps.bus.emit(runId)
       this.notifyFinished(runId)
     } finally {
@@ -783,21 +863,22 @@ export class RunManager {
 
   private markCancelled(runId: string, remaining: StepRow[]): void {
     const now = nowIso()
+    const cancelledMessage = serverT('运行已取消', 'Run cancelled')
     for (const step of remaining) {
       if (TERMINAL_STEP_STATUSES.includes(step.status)) continue
       this.deps.db
-        .prepare("UPDATE run_steps SET status = 'cancelled', finished_at = ?, message = '运行已取消' WHERE id = ?")
-        .run(now, step.id)
+        .prepare("UPDATE run_steps SET status = 'cancelled', finished_at = ?, message = ? WHERE id = ?")
+        .run(now, cancelledMessage, step.id)
     }
-    this.appendLog(runId, 'warn', '运行已取消')
+    this.appendLog(runId, 'warn', cancelledMessage)
   }
 
   private async finalizeCancelled(runId: string, account: AccountRow): Promise<void> {
     const now = nowIso()
     this.markCancelled(runId, this.getStepRows(runId))
     this.deps.db
-      .prepare("UPDATE runs SET status = 'cancelled', finished_at = ?, error = '运行已取消', summary = '已取消' WHERE id = ?")
-      .run(now, runId)
+      .prepare("UPDATE runs SET status = 'cancelled', finished_at = ?, error = ?, summary = ? WHERE id = ?")
+      .run(now, serverT('运行已取消', 'Run cancelled'), serverT('已取消', 'Cancelled'), runId)
     this.deps.db.prepare('UPDATE accounts SET last_run_at = ? WHERE id = ?').run(now, account.id)
     this.deps.bus.emit(runId)
     this.notifyFinished(runId)

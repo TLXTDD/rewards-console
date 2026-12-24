@@ -31,6 +31,7 @@ import {
 import { api, getErrorMessage } from '../lib/api'
 import { cn } from '../lib/cn'
 import { formatDateTime, formatNumber, formatRelative, percentage } from '../lib/format'
+import { useI18n } from '../i18n'
 
 function greeting(): string {
   const hour = new Date().getHours()
@@ -42,6 +43,7 @@ function greeting(): string {
 
 export function OverviewPage() {
   const queryClient = useQueryClient()
+  const { t } = useI18n()
   const [addOpen, setAddOpen] = useState(false)
 
   const overviewQuery = useQuery({
@@ -59,14 +61,14 @@ export function OverviewPage() {
     queryFn: () => api.get<SettingsDto>('/api/settings'),
   })
 
-  const username = settingsQuery.data?.user.username ?? '管理员'
+  const username = settingsQuery.data?.user.username ?? t('管理员')
   const settings = settingsQuery.data
 
   const header = (
     <PageHeader
-      eyebrow="今日工作台"
-      title={`${greeting()}，${username}`}
-      description="这里是今天的账号进度和需要你留意的事项。"
+      eyebrow={t('今日工作台')}
+      title={t('{greeting}，{username}', { greeting: t(greeting()), username })}
+      description={t('这里是今天的账号进度和需要你留意的事项。')}
     />
   )
 
@@ -99,29 +101,31 @@ export function OverviewPage() {
         {header}
         <section className="card empty-hero">
           <div className="empty-hero-copy">
-            <span className="eyebrow">从第一个账号开始</span>
-            <h2>把每天的 Rewards 任务，交给一个清晰的面板。</h2>
+            <span className="eyebrow">{t('从第一个账号开始')}</span>
+            <h2>{t('把每天的 Rewards 任务，交给一个清晰的面板。')}</h2>
             <p>
-              添加账号，连接会话，然后运行一次。后续每次运行都有步骤、日志和积分快照可查；需要你出面时，它会停下来提醒你。
+              {t(
+                '添加账号，连接会话，然后运行一次。后续每次运行都有步骤、日志和积分快照可查；需要你出面时，它会停下来提醒你。',
+              )}
             </p>
             <div className="empty-hero-actions">
               <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={() => setAddOpen(true)}>
-                添加第一个账号
+                {t('添加第一个账号')}
               </Button>
             </div>
             <ol className="empty-steps">
               <li>
-                <span>1</span> 添加账号
+                <span>1</span> {t('添加账号')}
               </li>
               <li>
-                <span>2</span> 连接会话
+                <span>2</span> {t('连接会话')}
               </li>
               <li>
-                <span>3</span> 立即运行
+                <span>3</span> {t('立即运行')}
               </li>
             </ol>
             <p className="empty-hint">
-              任务通过 Chromium 访问 Microsoft Rewards；先到账号详情点「连接账号」完成登录或校验。
+              {t('任务通过 Chromium 访问 Microsoft Rewards；先到账号详情点「连接账号」完成登录或校验。')}
             </p>
           </div>
           <div className="empty-hero-art" aria-hidden="true">
@@ -134,14 +138,14 @@ export function OverviewPage() {
               <CheckCircle2 size={26} />
             </div>
             <div className="hero-card-mini">
-              <span>今日进度</span>
+              <span>{t('今日进度')}</span>
               <strong>3 / 3</strong>
               <div className="hero-mini-bars">
                 <i />
                 <i />
                 <i />
               </div>
-              <small>一切都在掌握中</small>
+              <small>{t('一切都在掌握中')}</small>
             </div>
           </div>
         </section>
@@ -163,20 +167,20 @@ export function OverviewPage() {
     <div className="page-stack">
       {header}
 
-      <section className="stat-grid" aria-label="关键指标">
+      <section className="stat-grid" aria-label={t('关键指标')}>
         <article className="stat-card stat-card-points">
           <div className="stat-top">
-            <span className="stat-label">可用积分</span>
+            <span className="stat-label">{t('可用积分')}</span>
             <span className="stat-icon">
               <Coins size={18} aria-hidden="true" />
             </span>
           </div>
           <div className="stat-value">{formatNumber(overview.totalPoints)}</div>
           <div className="stat-foot">
-            累计 {formatNumber(overview.totalLifetimePoints)}
+            {t('累计 {points}', { points: formatNumber(overview.totalLifetimePoints) })}
             {pointsDelta !== null ? (
               <span className={cn('stat-delta', pointsDelta < 0 && 'is-negative')}>
-                {' '}· 近 30 天 {pointsDelta >= 0 ? '+' : ''}{formatNumber(pointsDelta)}
+                {' '}· {t('近 30 天 {delta}', { delta: `${pointsDelta >= 0 ? '+' : ''}${formatNumber(pointsDelta)}` })}
               </span>
             ) : null}
           </div>
@@ -187,7 +191,7 @@ export function OverviewPage() {
 
         <article className="stat-card">
           <div className="stat-top">
-            <span className="stat-label">今日运行</span>
+            <span className="stat-label">{t('今日运行')}</span>
             <span className="stat-icon stat-icon-soft">
               <Activity size={18} aria-hidden="true" />
             </span>
@@ -195,19 +199,25 @@ export function OverviewPage() {
           <div className="stat-value">{todayTotal}</div>
           {todayTotal > 0 ? (
             <div className="stat-foot stat-breakdown">
-              <span className="text-success">成功 {overview.today.succeeded}</span>
-              {overview.today.partial > 0 ? <span>部分 {overview.today.partial}</span> : null}
-              {overview.today.failed > 0 ? <span className="text-danger">失败 {overview.today.failed}</span> : null}
-              {overview.today.needsHuman > 0 ? <span className="text-warning">待处理 {overview.today.needsHuman}</span> : null}
+              <span className="text-success">{t('成功 {count}', { count: overview.today.succeeded })}</span>
+              {overview.today.partial > 0 ? (
+                <span>{t('部分 {count}', { count: overview.today.partial })}</span>
+              ) : null}
+              {overview.today.failed > 0 ? (
+                <span className="text-danger">{t('失败 {count}', { count: overview.today.failed })}</span>
+              ) : null}
+              {overview.today.needsHuman > 0 ? (
+                <span className="text-warning">{t('待处理 {count}', { count: overview.today.needsHuman })}</span>
+              ) : null}
             </div>
           ) : (
-            <div className="stat-foot">今天还没有运行记录</div>
+            <div className="stat-foot">{t('今天还没有运行记录')}</div>
           )}
         </article>
 
         <article className="stat-card">
           <div className="stat-top">
-            <span className="stat-label">7 天成功率</span>
+            <span className="stat-label">{t('7 天成功率')}</span>
             <span className="stat-icon stat-icon-soft">
               <Target size={18} aria-hidden="true" />
             </span>
@@ -216,12 +226,12 @@ export function OverviewPage() {
           <div className="stat-meter" aria-hidden="true">
             <span style={{ width: `${Math.max(3, overview.successRate7d)}%` }} />
           </div>
-          <div className="stat-foot">最近 7 天已结束的运行</div>
+          <div className="stat-foot">{t('最近 7 天已结束的运行')}</div>
         </article>
 
         <article className={cn('stat-card', overview.attention.length > 0 && 'stat-card-attention')}>
           <div className="stat-top">
-            <span className="stat-label">需要处理</span>
+            <span className="stat-label">{t('需要处理')}</span>
             <span className={cn('stat-icon stat-icon-soft', overview.attention.length > 0 && 'stat-icon-warn')}>
               <AlertTriangle size={18} aria-hidden="true" />
             </span>
@@ -229,8 +239,8 @@ export function OverviewPage() {
           <div className="stat-value">{overview.attention.length}</div>
           <div className="stat-foot">
             {overview.attention.length > 0
-              ? `${overview.needsHumanCount > 0 ? `${overview.needsHumanCount} 个待人工处理` : '点击下方查看'} · ${overview.connectedCount}/${overview.accountCount} 已连接`
-              : '全部账号都连接好了'}
+              ? `${overview.needsHumanCount > 0 ? t('{count} 个待人工处理', { count: overview.needsHumanCount }) : t('点击下方查看')} · ${t('{connected}/{total} 已连接', { connected: overview.connectedCount, total: overview.accountCount })}`
+              : t('全部账号都连接好了')}
           </div>
         </article>
       </section>
@@ -240,11 +250,11 @@ export function OverviewPage() {
           <section className="card today-card">
             <div className="card-head">
               <div>
-                <h2>今日账号进度</h2>
-                <p>按账号查看今天完成了哪些任务</p>
+                <h2>{t('今日账号进度')}</h2>
+                <p>{t('按账号查看今天完成了哪些任务')}</p>
               </div>
               <Link to="/accounts" className="text-link">
-                管理账号 <ArrowRight size={14} aria-hidden="true" />
+                {t('管理账号')} <ArrowRight size={14} aria-hidden="true" />
               </Link>
             </div>
             <div className="today-list">
@@ -265,30 +275,32 @@ export function OverviewPage() {
                           <span style={{ width: `${total > 0 ? Math.round((done / total) * 100) : 0}%` }} />
                         </div>
                         <span className="today-progress-text">
-                          {total > 0 ? `${done} / ${total} 项已完成` : '还没有启用任务'}
+                          {total > 0
+                            ? t('{done} / {total} 项已完成', { done, total })
+                            : t('还没有启用任务')}
                         </span>
                       </div>
                     </div>
                     <div className="today-row-side">
                       {!account.enabled ? (
-                        <Pill tone="muted">已停用</Pill>
+                        <Pill tone="muted">{t('已停用')}</Pill>
                       ) : !connected ? (
                         <SessionBadge state={account.sessionState} />
                       ) : account.lastRun ? (
                         <RunStatusBadge status={account.lastRun.status} />
                       ) : (
-                        <Pill tone="muted">今日未运行</Pill>
+                        <Pill tone="muted">{t('今日未运行')}</Pill>
                       )}
                       <small>
                         {!account.enabled
-                          ? '不参与调度'
+                          ? t('不参与调度')
                           : !connected
-                            ? '点击账号去处理'
+                            ? t('点击账号去处理')
                             : account.lastRun?.finishedAt
                               ? formatRelative(account.lastRun.finishedAt)
                               : account.lastRun
-                                ? '正在运行'
-                                : '点击查看详情'}
+                                ? t('正在运行')
+                                : t('点击查看详情')}
                       </small>
                     </div>
                     <ChevronRight size={16} className="today-row-chevron" aria-hidden="true" />
@@ -301,17 +313,19 @@ export function OverviewPage() {
           <section className="card recent-card">
             <div className="card-head">
               <div>
-                <h2>最近运行</h2>
-                <p>每一步的结果都能点开查看</p>
+                <h2>{t('最近运行')}</h2>
+                <p>{t('每一步的结果都能点开查看')}</p>
               </div>
               <Link to="/runs" className="text-link">
-                全部记录 <ArrowRight size={14} aria-hidden="true" />
+                {t('全部记录')} <ArrowRight size={14} aria-hidden="true" />
               </Link>
             </div>
             {overview.recentRuns.length > 0 ? (
               <RunList runs={overview.recentRuns.slice(0, 5)} />
             ) : (
-              <p className="muted-empty">还没有运行记录。点右上角的「立即运行」开始第一轮。</p>
+              <p className="muted-empty">
+                {t('还没有运行记录。点右上角的「立即运行」开始第一轮。')}
+              </p>
             )}
           </section>
         </div>
@@ -320,8 +334,8 @@ export function OverviewPage() {
           <section className="card side-card attention-card">
             <div className="card-head">
               <div>
-                <h2>需要留意</h2>
-                <p>账号、会话与下一次自动运行</p>
+                <h2>{t('需要留意')}</h2>
+                <p>{t('账号、会话与下一次自动运行')}</p>
               </div>
               {overview.attention.length > 0 ? <span className="count-tag">{overview.attention.length}</span> : null}
             </div>
@@ -331,8 +345,8 @@ export function OverviewPage() {
                   <CheckCircle2 size={19} aria-hidden="true" />
                 </span>
                 <div>
-                  <strong>账号都连接好了</strong>
-                  <p>没有需要人工处理的会话，今天可以放心。</p>
+                  <strong>{t('账号都连接好了')}</strong>
+                  <p>{t('没有需要人工处理的会话，今天可以放心。')}</p>
                 </div>
               </div>
             ) : (
@@ -342,10 +356,10 @@ export function OverviewPage() {
                     <Avatar name={item.name} size="sm" />
                     <div className="attention-copy">
                       <strong>{item.name}</strong>
-                      <p>{item.sessionMessage || '需要重新连接账号'}</p>
+                      <p>{item.sessionMessage || t('需要重新连接账号')}</p>
                     </div>
                     <span className="attention-go">
-                      去处理 <ArrowRight size={13} aria-hidden="true" />
+                      {t('去处理')} <ArrowRight size={13} aria-hidden="true" />
                     </span>
                   </Link>
                 ))}
@@ -354,21 +368,25 @@ export function OverviewPage() {
             <div className="side-divider" />
             <div className="next-run-block">
               <span className="side-label">
-                <CalendarClock size={15} aria-hidden="true" /> 下次计划
+                <CalendarClock size={15} aria-hidden="true" /> {t('下次计划')}
               </span>
               {overview.nextSchedule ? (
                 <>
                   <strong>{overview.nextSchedule.name}</strong>
-                  <p>{overview.nextSchedule.nextRunAt ? formatDateTime(overview.nextSchedule.nextRunAt) : '未安排'}</p>
+                  <p>
+                    {overview.nextSchedule.nextRunAt
+                      ? formatDateTime(overview.nextSchedule.nextRunAt)
+                      : t('未安排')}
+                  </p>
                   <Link to="/schedules" className="inline-link">
-                    查看全部计划 <ArrowRight size={13} aria-hidden="true" />
+                    {t('查看全部计划')} <ArrowRight size={13} aria-hidden="true" />
                   </Link>
                 </>
               ) : (
                 <>
-                  <p className="muted-text">还没有启用的计划。</p>
+                  <p className="muted-text">{t('还没有启用的计划。')}</p>
                   <Link to="/schedules" className="inline-link">
-                    去创建计划 <ArrowRight size={13} aria-hidden="true" />
+                    {t('去创建计划')} <ArrowRight size={13} aria-hidden="true" />
                   </Link>
                 </>
               )}
@@ -378,11 +396,11 @@ export function OverviewPage() {
           <section className="card side-card trend-side-card">
             <div className="card-head">
               <div>
-                <h2>积分走势</h2>
-                <p>近 30 天 · 运行后的积分快照</p>
+                <h2>{t('积分走势')}</h2>
+                <p>{t('近 30 天 · 运行后的积分快照')}</p>
               </div>
               <Link to="/points" className="text-link">
-                详情 <ArrowRight size={14} aria-hidden="true" />
+                {t('详情')} <ArrowRight size={14} aria-hidden="true" />
               </Link>
             </div>
             {pointsQuery.isLoading ? (
@@ -390,7 +408,7 @@ export function OverviewPage() {
             ) : series.length > 0 ? (
               <TrendChart data={series} />
             ) : (
-              <p className="muted-empty">运行一次账号后，这里会出现积分走势。</p>
+              <p className="muted-empty">{t('运行一次账号后，这里会出现积分走势。')}</p>
             )}
           </section>
         </div>

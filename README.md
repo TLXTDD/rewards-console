@@ -1,6 +1,6 @@
 # Rewards Console · 奖励控制台
 
-一个单管理员、自托管的 **Microsoft Rewards 自动化控制台**：用 Playwright Chromium 在真实 Rewards 页面上完成每日活动、必应搜索打卡、日常任务与连续打卡进度核对；运行结果、积分快照、计划与通知都留在自己的机器上。
+一个单管理员、自托管、**中英双语**的 **Microsoft Rewards 自动化控制台**：用 Playwright Chromium 在真实 Rewards 页面上完成每日活动、必应搜索打卡、日常任务与连续打卡进度核对；运行结果、积分快照、计划与通知都留在自己的机器上。
 
 > **项目只有浏览器自动执行一种运行方式，没有演示/模拟模式。** 所有任务都会访问 `rewards.bing.com` / `bing.com`，需要先添加账号并在 Chromium 中完成 Microsoft 登录。站点适配是实验性的，遇到验证码、二次验证或页面改版时会如实失败或转人工处理；请先阅读[已知限制](#已知限制)。
 
@@ -24,9 +24,24 @@
 
 > 截图来自 live-only 端到端测试（测试运行器代替 Chromium 访问 Microsoft，不包含真实账号数据）。
 
+**English UI**（在登录页、设置页或右上角用户菜单切换语言；界面、任务说明、运行日志、摘要与通知一起切换）：
+
+| English overview（empty state） | English task catalog |
+| --- | --- |
+| ![English empty overview](docs/screenshots/overview-en.png) | ![English task catalog](docs/screenshots/tasks-en.png) |
+
+| English settings | English run details |
+| --- | --- |
+| ![English settings](docs/screenshots/settings-en.png) | ![English run details](docs/screenshots/run-detail-en.png) |
+
+| English sign-in | English schedules（empty state） |
+| --- | --- |
+| ![English sign-in](docs/screenshots/login-en.png) | ![English schedules](docs/screenshots/schedules-en.png) |
+
 ## 能做什么
 
 - **单管理员、自托管**：首次启动创建唯一管理员；HttpOnly 会话 Cookie；数据与密钥留在自己的数据目录。
+- **中英双语（i18n）**：简体中文（默认）与 English；登录/初始化页即可切换，登录后可在「设置 → 界面语言」或右上角用户菜单切换；语言偏好保存在服务端 `app_settings.language`，其它浏览器登录后同步。全部页面、对话框、空态与错误提示，以及任务目录（名称/说明/配置项）、日期/数字/相对时间、cron 描述、运行日志与摘要、账号会话提示、合并通知正文/标题和邮件/SMTP 主题都有英文版本。历史运行与通知保留生成时的语言；切换后新产生的运行、任务说明和通知使用新语言。
 - **账号管理**：多个 Rewards 账号；名称、邮箱、语言、账号时区、启停、备注、可选密码与 TOTP 密钥；状态 `待登录 / 已连接 / 需人工处理`；连接、断开、编辑、删除。
 - **任务目录（5 个）**：会话体检、每日活动、必应搜索打卡、活动与连续打卡、日常任务；每个账号独立开关与配置。
 - **运行**：立即运行（可选多个账号与指定任务）、按账号互斥排队、步骤时间线、SSE 实时日志、取消、重试；保留步骤、日志与结果摘要。
@@ -76,6 +91,8 @@ pnpm dev
 ## 第一次打开
 
 1. 首次访问会转到 `/setup`，创建管理员（用户名 + 至少 8 位密码）；之后访问 `/login` 登录。
+   - 登录/初始化页卡片顶部有语言切换按钮（`English` / `中文`）；未登录时默认跟随浏览器语言（中文浏览器用简体中文，其它用 English），也可以手动切换。登录成功时会把当前语言同步到服务端设置。
+   - 登录后在「设置 → 界面语言」或右上角用户菜单里的「切换到 English / 切换到中文」随时切换，界面立即更新，并影响之后生成的运行日志、摘要、任务说明和外发通知。
 2. 在概览页点「添加第一个账号」，填写 Rewards 账号名称与 Microsoft 邮箱（可选保存登录密码与 TOTP 密钥）。
 3. 进入账号详情，点「连接账号」：Chromium 会打开登录窗口；如果配置了远程登录桌面（Docker 部署默认如此），浏览器会**自动打开 noVNC 远程桌面标签页**（已打开则复用；被拦截时点页面上的「打开远程登录桌面」）。保存了密码的账号会自动尝试填写/提交；如果账号被导向「在 GitHub 上登录」提示页，会自动改走「其他登录方法 → 使用密码」。验证码、二次验证或自动填写失败时请手动完成。
 4. 登录成功后服务端从 Rewards 面板读取「可用积分」，把账号改为「已连接」，关闭登录窗口。
@@ -187,32 +204,37 @@ docker compose logs -f rewards-console
 ```bash
 pnpm typecheck      # contracts、server、web 的 TypeScript 严格检查
 pnpm test           # 服务端 Vitest 集成测试（临时数据目录，不访问外网）
+pnpm i18n:check     # 静态检查中英词典覆盖率、占位符与复数形式（不启动浏览器）
 pnpm build          # tsc --noEmit + Vite 生产构建
 pnpm e2e            # 生产构建上的 Playwright 端到端；需要先 pnpm build
 ```
 
-`pnpm test` 使用测试用 `FakeLiveRuntime` 注入运行器，不启动 Chromium、不访问 Microsoft；通知测试使用本地 HTTP capture server 与 mock fetch / nodemailer。
+`pnpm test` 使用测试用 `FakeLiveRuntime` 注入运行器，不启动 Chromium、不访问 Microsoft；通知测试使用本地 HTTP capture server 与 mock fetch / nodemailer。`pnpm i18n:check` 通过 TypeScript AST 检查 `apps/web/src/i18n/en-*.ts` 与所有字面量 `t()` 调用：报告缺失词条、占位符/单复数不一致，以及英文译文里残留的中文（`Server酱` 品牌名除外）；当前 **665 个字面量调用 / 719 条生效英文词条，0 缺失、0 占位符错误**。
 
 `pnpm e2e` 自包含：在空闲回环端口启动 `scripts/e2e-server.mts`（使用测试运行器，代替真实 Chromium），使用全新临时 `DATA_DIR`，结束后清理。流程覆盖：
 
 - 首次 setup → live-only 空状态（确认无演示模式/演示数据入口、`/api/demo/seed` 为 404）
+- **英文空状态**：用户菜单切到 English → 刷新后语言保持、`<html lang>`/`localStorage`/`/api/settings` 同步 → 概览、账号、任务、计划、运行、积分、通知、设置 8 个页面英文标题/空态、无中文残留（语言下拉的原生名称 `简体中文` 与品牌 `Server酱` 除外）→ 用户菜单切回中文
 - 通过界面添加账号 → 连接时自动打开远程桌面标签页（重新登录复用同一标签页）→ 立即运行 → SSE → 5 个步骤成功（+103）→ 重试全部跳过
 - 第二账号与多账号概览、主要页面、任务抽屉、移动端 390px 无横向溢出
 - 通知渠道下拉 14 种、Server酱字段切换、Webhook 创建/发送测试、Server酱渠道配置
 - 计划：随机错峰 30 分钟预览（两个账号时间不同）→ 卡片展示各账号下次时间 → 编辑对话框 → 立即触发 2 个账号 → 只收到 1 条合并的 `run.succeeded` 通知 → 删除
 - 多账号立即运行：界面提交 `/api/runs/batch` → 2 个账号全部结束后只收到 1 条合并通知
 - 设置保存/恢复（无模式切换入口）→ 修改密码 → 退出 → 旧密码失败 → 新密码登录
+- **英文登录与英文已登录状态**：退出后登录页切到 English（无中文残留）→ 旧密码显示英文错误（`Sign-in failed` / `Incorrect username or password`）→ 新密码登录并把语言同步为 `en-US` → 设置页英文（语言下拉为 English）→ 任务目录 / 计划空态 / 新建计划对话框 / 通知页 / 积分页全英文无中文残留 → `POST /api/runs` 生成英文跳过摘要、英文步骤日志、英文结束日志 → Webhook 收到英文单账号通知 → 英文运行详情/运行列表 → 用户菜单切回中文、历史英文记录不被改写
 - 结束检查：console error 0、5xx 0（仅一条预期旧密码 401）
 
 可选环境变量：`E2E_HEADED=1`、`E2E_SCREENSHOT_DIR=...`、`E2E_VERBOSE=1`、`E2E_BROWSER_PATH=...`。
 
-**当前验证状态（2026-12-23）：**
+**当前验证状态（2026-12-24）：**
 
-- `pnpm typecheck` 通过；`pnpm test`：9 个测试文件、**42 项通过**（含随机错峰规划/实际延迟触发、批次合并通知、14 种通知渠道校验/请求格式、SMTP、live-only 设置、运行/调度与 Rewards 进度解析、GitHub 联合登录文案匹配）。
-- `pnpm build` 通过；`pnpm e2e` 通过（约 26–31 秒，账号=2、运行=7，含自动打开/复用远程桌面、随机错峰计划预览与编辑、计划/手动多账号合并通知，console error 0、5xx 0）。
-- Docker 镜像已按当前版本重建并重启默认容器，`healthy`；数据库自动从 schema v1 迁移到 v2（迁移前已备份，复制库上先验证），命名卷保留 2 个真实账号（均 `connected`，积分 25076 / 182）与 6 条历史运行；控制台与 noVNC 均返回 200；前端 bundle 已包含随机错峰/各账号时间/合并通知/自动打开逻辑。
+- `pnpm typecheck` 通过；`pnpm test`：**10 个测试文件 / 50 项通过**（在 9 文件 / 42 项的基础上新增 8 项服务端国际化测试：语言持久化与重启恢复、英文任务目录/配置校验、英文运行摘要/日志/跳过/待人工/停用、英文应用与认证错误、英文单账号与测试通知、英文批次合并通知、英文计划跳过/取消原因、英文时区/共享契约校验；原有中文 42 项全部保持不变）。
+- `pnpm i18n:check` 通过：665 个字面量 `t()` 调用 / 719 条生效英文词条，缺失 0、占位符/单复数不一致 0、英文含中文待复核 0。
+- `pnpm build` 通过；`pnpm e2e` 通过（约 36 秒，账号=2、运行=8，含自动打开/复用远程桌面、随机错峰计划预览与编辑、计划/手动多账号合并通知、英文空状态 8 页巡检、登录页英文错误、英文登录/页面/运行/通知、切回中文，console error 0、5xx 0）。
+- Docker 镜像已按当前版本重建并重启默认容器，`healthy`；命名卷保留 2 个真实账号（均 `connected`，积分 25076 / 182）与 6 条历史运行，数据库保持 schema v2（`language` 存于 `app_settings`，无需迁移）；控制台与 noVNC 均返回 200；默认语言为简体中文。旧版（2026-12-23）Docker 自动从 schema v1 迁移到 v2 前已备份并先在副本验证。
 - **真实 GitHub 联合登录页验证（2026-12-23）**：在独立容器 profile 中使用 `1931920948@qq.com` 走到「在 GitHub 上登录」页，实际调用新版 `advanceLoginToPasswordEntry` 后自动点击「其他登录方法」→「使用密码」，成功到达「输入你的密码」页（密码框可见）；没有在该探测中提交真实密码。`gmail` 账号仍走标准密码页。
 - 真实账号历史验证（2026-12-22）：两个账号通过 noVNC 自动填写登录成功；每日活动 3/3、必应搜索 1/1、活动进度读取与日常任务 15/40→40/40（搜索、测验、拼图）均在真实面板上确认；移动应用签到/Edge 激活无法通过网页完成。
+- **国际化验证范围**：英文界面/服务端内容用 `FakeLiveRuntime` 端到端 + 服务端英文模式集成测试验证（含真实浏览器中切换、登录页英文错误、英文运行与 Webhook 通知）；真实 Rewards 账号的英文生成未再跑（登录/积分与语言无关，服务端文案按当前设置语言生成）；仅提供简体中文与英文，其它语言（繁中、日文等）仅是可选的账号浏览器语言，不是控制台界面语言；服务端控制台日志（Docker logs）仍为中文，历史运行/通知保留生成时语言。
 - **未验证**：Server酱、PushPlus、企业微信、钉钉、飞书、Bark、ntfy、Gotify、PushDeer、Telegram、Discord、Slack、SMTP 等外部渠道的真实投递（自动化测试只验证了请求构造与本地 Webhook）；GitHub 联合登录页之后的真实密码提交与登录态变化；随机错峰在真实 Rewards 账号上的多日定时触发（调度逻辑以可控基准时间 + 短窗口自动化验证）；自动打开远程桌面在 Edge/Chromium 测试中通过，Safari/Firefox 的弹窗策略未实测；HTTPS 反向代理；`linux/amd64` 等其它架构构建。
 
 ## HTTP API 速览
@@ -230,7 +252,7 @@ pnpm e2e            # 生产构建上的 Playwright 端到端；需要先 pnpm b
 | 通知 | `GET/POST /api/notifications` · `PATCH/DELETE /api/notifications/:id` · `POST /api/notifications/:id/test` |
 | 设置 | `GET/PATCH /api/settings` |
 
-补充：`GET /api/accounts/:id` 返回 `{account, tasks, recentRuns}`；`POST /api/accounts/:id/connect` 返回 `{account, message}`；`GET /api/runs/:id/stream` 发送包含 `run / steps / logs / generatedAt` 的完整快照，终态发送 `done` 并关闭。`ScheduleDto` 新增 `randomWindowMinutes`、`accountNextRuns: {accountId, runAt}[]`；`RunDto` 新增 `batchId`（单账号运行/重试为 `null`）；`POST /api/runs/batch` 返回 `{batchId, runs, failures}`。
+补充：`GET /api/accounts/:id` 返回 `{account, tasks, recentRuns}`；`POST /api/accounts/:id/connect` 返回 `{account, message}`；`GET /api/runs/:id/stream` 发送包含 `run / steps / logs / generatedAt` 的完整快照，终态发送 `done` 并关闭。`ScheduleDto` 新增 `randomWindowMinutes`、`accountNextRuns: {accountId, runAt}[]`；`RunDto` 新增 `batchId`（单账号运行/重试为 `null`）；`POST /api/runs/batch` 返回 `{batchId, runs, failures}`。`SettingsDto` 新增 `language: 'zh-CN' | 'en-US'`，`PATCH /api/settings` 可传 `{ language }`；任务目录、运行摘要/日志、会话提示、通知正文以及 API 错误信息按当前语言生成；错误 `code`、Webhook `event` 等机器字段不随语言变化。
 
 ## 安全设计
 
@@ -251,15 +273,18 @@ rewards-console/
 │  │  │  ├─ routes/              # 认证、账号、任务、运行、计划、通知、系统
 │  │  │  ├─ services/            # 业务服务（runs、scheduler、notifications、settings…）
 │  │  │  ├─ tasks/               # 任务目录、live-runtime（Playwright 与 Rewards DOM 适配）
+│  │  │  ├─ i18n.ts              # 服务端双语：全局语言、内联 serverT、共享校验文案映射
 │  │  │  └─ db/                  # SQLite schema 与迁移
-│  │  └─ tests/                  # Vitest 集成测试与 FakeLiveRuntime 测试运行器
+│  │  └─ tests/                  # Vitest 集成测试、i18n 英文用例与 FakeLiveRuntime 测试运行器
 │  └─ web/                       # React + Vite + TanStack Query 前端
+│     └─ src/i18n/               # I18nProvider / useI18n / useLanguageSwitcher + en-*.ts 词典
 ├─ packages/contracts/           # 共享类型、Zod 输入 schema
 ├─ scripts/
 │  ├─ e2e.mjs                    # live-only 端到端（测试运行器）
-│  └─ e2e-server.mts             # E2E 专用服务入口
+│  ├─ e2e-server.mts             # E2E 专用服务入口
+│  └─ check-i18n.mjs             # 静态词条/占位符/单复数检查（pnpm i18n:check）
 ├─ docker/entrypoint.sh          # Xvfb + noVNC + 应用启动
-├─ docs/                         # DOCKER.md、SPEC.md、PLAN.md、screenshots/
+├─ docs/                         # DOCKER.md、SPEC.md、PLAN.md、ROADMAP.md、screenshots/
 ├─ Dockerfile · compose.yaml · .env.example
 └─ README.md · LICENSE
 ```
@@ -276,10 +301,12 @@ rewards-console/
 - 合并通知必须等同一批次所有账号结束（含随机窗口最晚的账号）才发送；如果某个账号长时间运行，通知会相应延后。批次没有重试队列，投递失败只记日志。
 - 无多用户、无内置 TLS、无独立 worker；任务执行在 Node 进程内异步进行，重启会中断正在进行的运行并恢复排队中的运行。
 - 通知依赖各第三方服务的协议与可用性；项目不内置重试队列，发送失败只记录日志。
+- **国际化范围**：目前只提供简体中文与 English 两种界面/内容语言（账号的浏览器 locale 可另选繁中/日文，但控制台 UI 不会随之切换）；English 覆盖界面、任务目录、API 错误、运行日志/摘要、会话提示与通知，但历史运行与通知不会回译，切回中文后历史英文记录保持原样；服务端控制台日志（Docker logs）和少量内部错误仍为中文；技术标识、渠道品牌名（如 Server酱）与用户输入不翻译。
 
 ## 文档与许可
 
 - [Docker 部署指南](docs/DOCKER.md)
 - [产品与接口规格](docs/SPEC.md)
 - [开发与验证计划](docs/PLAN.md)
+- [升级路线图建议](docs/ROADMAP.md)
 - 许可证：[MIT](LICENSE)
