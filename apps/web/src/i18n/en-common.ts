@@ -145,8 +145,8 @@ export const EN_COMMON: Record<string, EnglishEntry> = {
   "实验性": 'Experimental',
   '已适配「会话体检」「每日活动」「必应搜索打卡」「活动与连续打卡」与「日常任务」；移动应用签到是 Bing 手机 App 专属（网页「立即签入」只跳转 App 下载页），Edge 激活等仍需手动完成，站点改版时可能失败。':
     'Supports Session check, Daily activities, Bing search check-in, Activities & streaks, and Daily tasks. Mobile app check-in is exclusive to the Bing mobile app (the web “Check in” link only opens the app download page); Edge activation and similar items are still manual, and tasks may break if the site changes.',
-  '每个账号使用独立的 Chromium profile；保存密码的账号会自动尝试登录，验证码、二次验证或自动填写失败时需手动完成{where}。':
-    'Each account uses its own Chromium profile. Accounts with a saved password try to sign in automatically; complete CAPTCHAs, two-step verification, or failed autofill manually{where}.',
+  '每个账号使用独立的 Chromium profile；保存密码的账号会自动尝试登录。计划任务运行中若检测到登录失效，会用保存的密码自动重新登录一次并重试当前任务；需要验证码、二次验证、通行密钥或凭据失效时仍会转为待人工处理{where}。':
+    'Each account uses its own Chromium profile. Accounts with a saved password try to sign in automatically. If a scheduled run detects an expired session, it signs in again once with the saved password and retries the current task. Verification codes, two-step verification, passkeys, or invalid credentials still move the account to Needs attention{where}.',
   '（打开下方远程登录桌面）': ' (use the remote login desktop below)',
   '（登录窗口会在运行服务的本机弹出）': ' (a sign-in window opens on the machine running the service)',
   '自动完成任务可能违反 Microsoft Rewards 使用条款，账号可能被限制。不提供验证码绕过、指纹伪装或代理轮换。':

@@ -223,21 +223,21 @@ export const EN_PAGES: Record<string, EnglishEntry> = {
     'No accounts were queued ({count} skipped). They may not be connected, may be disabled, or may already be running.',
   '自动运行': 'Automation',
   '计划': 'Schedules',
-  '用 cron、时区和随机错峰窗口安排自动运行。到点后每个已连接账号会在窗口内各自触发，避免同时完成。':
-    "Schedule automatic runs with cron, timezones, and a random stagger window. When due, each connected account is triggered at its own time within the window so they don't all run at once.",
+  '用 cron、时区和随机错峰窗口安排自动运行。到点后每个已连接或可自动重新登录的启用账号会在窗口内各自触发，避免同时完成。':
+    "Schedule automatic runs with cron, timezones, and a random stagger window. When due, each enabled account that is connected or can sign in again automatically is triggered at its own time within the window so they don't all run at once.",
   '新建计划': 'New schedule',
   '没有计划，先手动运行吧': 'No schedules yet—start with a manual run',
-  '你可以创建一个计划，例如每天早上 08:00 给所有已连接账号安排一轮任务，并让各账号在随机窗口内错开执行；在那之前，也可以随时在右上角点「立即运行」。':
-    'You can create a schedule, for example to give all connected accounts a round of tasks every morning at 08:00 and stagger them within a random window. Until then, you can click "Run now" in the top right at any time.',
+  '你可以创建一个计划，例如每天早上 08:00 给所有可执行的账号安排一轮任务，并让各账号在随机窗口内错开执行；在那之前，也可以随时在右上角点「立即运行」。':
+    'You can create a schedule, for example to give all runnable accounts a round of tasks every morning at 08:00 and stagger them within a random window. Until then, you can click "Run now" in the top right at any time.',
   '新建第一个计划': 'Create your first schedule',
-  '全部启用且已连接的账号': 'All enabled and connected accounts',
+  '全部启用的目标账号': 'All enabled target accounts',
   '已删除账号': 'Deleted account',
   '各账号已启用的任务': 'Tasks enabled for each account',
   '错峰 {minutes} 分钟': 'Staggered over {minutes} min',
   '同时触发': 'Triggered together',
   '各账号下次运行时间': 'Next run time per account',
   '各账号下次运行': 'Next run per account',
-  '暂无可执行的已连接账号': 'No connected accounts available to run',
+  '暂无可执行的账号': 'No accounts available to run',
   '{action}计划 {name}': '{action} schedule {name}',
   '下次执行': 'Next run',
   '最近触发 {relative}': 'Last triggered {relative}',

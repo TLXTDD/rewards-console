@@ -26,7 +26,7 @@ import { abortableSleep } from '../tasks/types'
 import type { AccountsService, AccountRow } from './accounts'
 import type { SettingsService } from './settings'
 import { assertKnownTaskIds, getEnabledTaskIds } from './task-settings'
-import type { LiveRuntime, LiveRunSession } from '../tasks/live-runtime'
+import type { AutoReloginResult, LiveRuntime, LiveRunSession } from '../tasks/live-runtime'
 
 export interface RunRow {
   id: string
@@ -546,6 +546,9 @@ export class RunManager {
     if (!initialRun) return
     let account = this.deps.accounts.getRow(initialRun.account_id)
     if (!account) return
+    const scheduledRun = initialRun.trigger_type === 'schedule'
+    // 每次计划运行最多自动重新登录一次，避免凭据失效/验证码页面下反复尝试。
+    let autoReloginAttempted = false
 
     if (account.enabled !== 1) {
       this.finishEarly(
@@ -558,20 +561,48 @@ export class RunManager {
       return
     }
     if (account.session_state !== 'connected') {
-      const text = account.session_state === 'needs_human'
-        ? account.session_message ||
-          serverT('账号需要人工处理，请先在账号页完成连接', 'Account needs attention; complete the connection on the Accounts page first')
-        : serverT('账号尚未连接，请先在账号页完成登录/连接', 'Account is not connected; sign in or connect on the Accounts page first')
-      this.deps.accounts.setSessionState(account.id, 'needs_human', text, { checkedNow: true })
-      account = this.deps.accounts.requireRow(account.id)
-      this.finishEarly(
-        runId,
-        account,
-        'needs_human',
-        serverT(`${text}；本轮任务未执行`, `${text}; tasks were not run this round`),
-        serverT('等待人工处理', 'Waiting for manual attention'),
-      )
-      return
+      const recoverable =
+        scheduledRun &&
+        (account.session_state === 'needs_human' || account.session_state === 'expired') &&
+        this.deps.liveRuntime.canAutoRelogin(this.deps.accounts.toDto(account))
+      if (recoverable) {
+        autoReloginAttempted = true
+        const outcome = await this.tryScheduledAutoRelogin(runId, account, signal)
+        if (signal.aborted) {
+          await this.finalizeCancelled(runId, account)
+          return
+        }
+        if (outcome.ok) {
+          account = this.deps.accounts.requireRow(account.id)
+        } else {
+          const text = outcome.message
+          this.deps.accounts.setSessionState(account.id, 'needs_human', text, { checkedNow: true })
+          account = this.deps.accounts.requireRow(account.id)
+          this.finishEarly(
+            runId,
+            account,
+            'needs_human',
+            serverT(`${text}；本轮任务未执行`, `${text}; tasks were not run this round`),
+            serverT('等待人工处理', 'Waiting for manual attention'),
+          )
+          return
+        }
+      } else {
+        const text = account.session_state === 'needs_human'
+          ? account.session_message ||
+            serverT('账号需要人工处理，请先在账号页完成连接', 'Account needs attention; complete the connection on the Accounts page first')
+          : serverT('账号尚未连接，请先在账号页完成登录/连接', 'Account is not connected; sign in or connect on the Accounts page first')
+        this.deps.accounts.setSessionState(account.id, 'needs_human', text, { checkedNow: true })
+        account = this.deps.accounts.requireRow(account.id)
+        this.finishEarly(
+          runId,
+          account,
+          'needs_human',
+          serverT(`${text}；本轮任务未执行`, `${text}; tasks were not run this round`),
+          serverT('等待人工处理', 'Waiting for manual attention'),
+        )
+        return
+      }
     }
 
     const settings = this.deps.settings.get()
@@ -647,38 +678,96 @@ export class RunManager {
           }
         }
 
-        let result: TaskResult
+        let result: TaskResult = {
+          status: 'failed',
+          code: 'TASK_EXCEPTION',
+          message: serverT('任务执行异常', 'Task execution error'),
+        }
+        let abortedDuringTask = false
         if (configError) {
           result = configError
-        } else if (definition) {
-          const ctx: TaskContext = {
-            runId,
-            account: this.deps.accounts.toDto(account),
-            config,
-            signal,
-            log: (level, message, data) => {
-              this.appendLog(runId, level, message, data)
-            },
-            sleep: (ms) => abortableSleep(ms, signal),
-          }
-          try {
-            result = await liveSession!.executeTask(definition, ctx)
-          } catch (error) {
-            if (signal.aborted || error instanceof AbortRunError) {
-              this.markCancelled(runId, remaining)
+        } else if (!definition) {
+          result = { status: 'failed', code: 'UNKNOWN_TASK', message: serverT('未知任务', 'Unknown task') }
+        } else {
+          // 计划运行中，任务若因登录失效进入 needs_human，自动重新登录一次并重试当前任务。
+          for (;;) {
+            const ctx: TaskContext = {
+              runId,
+              account: this.deps.accounts.toDto(account),
+              config,
+              signal,
+              log: (level, message, data) => {
+                this.appendLog(runId, level, message, data)
+              },
+              sleep: (ms) => abortableSleep(ms, signal),
+            }
+            try {
+              result = await liveSession!.executeTask(definition, ctx)
+            } catch (error) {
+              if (signal.aborted || error instanceof AbortRunError) {
+                abortedDuringTask = true
+                break
+              }
+              result = {
+                status: 'failed',
+                code: 'TASK_EXCEPTION',
+                message: serverT(`任务执行异常：${errorMessage(error)}`, `Task execution error: ${errorMessage(error)}`),
+              }
+            }
+            if (abortedDuringTask || signal.aborted) break
+            const loginLost = result.status === 'needs_human' && result.reason === 'login'
+            if (!scheduledRun || !loginLost) break
+            if (!this.deps.liveRuntime.canAutoRelogin(this.deps.accounts.toDto(account))) {
+              this.appendLog(
+                runId,
+                'warn',
+                serverT(
+                  '账号未保存密码或自动登录已关闭，无法自动重新登录；等待人工处理',
+                  'No saved password or auto-login is disabled; cannot re-login automatically. Waiting for manual attention.',
+                ),
+              )
               break
             }
-            result = {
-              status: 'failed',
-              code: 'TASK_EXCEPTION',
-              message: serverT(`任务执行异常：${errorMessage(error)}`, `Task execution error: ${errorMessage(error)}`),
+            if (autoReloginAttempted) break
+            autoReloginAttempted = true
+            // 先释放当前运行浏览器占用的 profile，自动重新登录完成后再开新会话重试任务。
+            if (liveSession) {
+              await liveSession.close().catch(() => undefined)
+              liveSession = null
             }
+            const outcome = await this.tryScheduledAutoRelogin(runId, account, signal)
+            if (signal.aborted) break
+            if (!outcome.ok) {
+              result = {
+                status: 'needs_human',
+                reason: outcome.reason === 'challenge' ? 'challenge' : 'login',
+                message: outcome.message,
+              }
+              break
+            }
+            account = this.deps.accounts.requireRow(account.id)
+            try {
+              liveSession = await this.deps.liveRuntime.createSession(this.deps.accounts.toDto(account), runId)
+            } catch (error) {
+              result = {
+                status: 'needs_human',
+                reason: 'unknown',
+                message: serverT(
+                  `自动重新登录成功，但无法重新打开浏览器：${errorMessage(error)}`,
+                  `Automatic re-login succeeded, but the browser could not be reopened: ${errorMessage(error)}`,
+                ),
+              }
+              break
+            }
+            this.appendLog(
+              runId,
+              'info',
+              serverT('自动重新登录成功，正在重试当前任务…', 'Automatic re-login succeeded; retrying the current task…'),
+            )
           }
-        } else {
-          result = { status: 'failed', code: 'UNKNOWN_TASK', message: serverT('未知任务', 'Unknown task') }
         }
 
-        if (signal.aborted) {
+        if (abortedDuringTask || signal.aborted) {
           this.markCancelled(runId, remaining)
           break
         }
@@ -893,5 +982,47 @@ export class RunManager {
 
   activeCount(): number {
     return this.active.size
+  }
+
+  /** 计划触发时该账号是否具备自动重新登录条件（启用、保存密码且自动登录未关闭）。 */
+  canAutoRelogin(accountId: string): boolean {
+    const account = this.deps.accounts.getRow(accountId)
+    if (!account || account.enabled !== 1) return false
+    return this.deps.liveRuntime.canAutoRelogin(this.deps.accounts.toDto(account))
+  }
+
+  /**
+   * 计划运行专用的自动重新登录：记录日志并调用运行器，在独立浏览器里用保存的密码登录。
+   * 调用方必须先关闭当前运行会话（同一 profile 不能被两个 Chromium 同时使用）。
+   */
+  private async tryScheduledAutoRelogin(
+    runId: string,
+    account: AccountRow,
+    signal: AbortSignal,
+  ): Promise<AutoReloginResult> {
+    this.appendLog(
+      runId,
+      'info',
+      serverT('检测到登录失效，正在尝试自动重新登录…', 'Sign-in expired; attempting automatic re-login…'),
+    )
+    let outcome: AutoReloginResult
+    try {
+      outcome = await this.deps.liveRuntime.relogin(this.deps.accounts.toDto(account), { signal })
+    } catch (error) {
+      outcome = {
+        ok: false,
+        reason: 'sign_in_failed',
+        message: serverT(
+          `自动重新登录失败：${errorMessage(error)}`,
+          `Automatic re-login failed: ${errorMessage(error)}`,
+        ),
+      }
+    }
+    if (outcome.ok) {
+      this.appendLog(runId, 'success', outcome.message)
+    } else {
+      this.appendLog(runId, 'warn', outcome.message)
+    }
+    return outcome
   }
 }

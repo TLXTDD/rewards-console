@@ -11,6 +11,16 @@ import type { TaskContext, TaskDefinition, TaskResult } from './types'
 const REWARDS_HOME = 'https://rewards.bing.com/'
 const REWARDS_EARN = 'https://rewards.bing.com/earn'
 const DASHBOARD_API = 'https://rewards.bing.com/api/getuserinfo'
+/** 计划运行中自动重新登录的等待上限；超时后转人工，不无限挂起计划批次。 */
+const AUTO_RELOGIN_WAIT_MS = 45_000
+const OTP_INPUT_SELECTOR =
+  '#idTxtBx_SAOTCC_OTC, input[name="otc"], input[name="otcCode"], input[autocomplete="one-time-code"], input[id*="OTC"]'
+
+const SIGN_IN_CHALLENGE_PATTERN =
+  /(输入代码|输入安全代码|输入验证码|输入你的代码|保护你的帐户|保护你的账户|帮助保护你的帐户|帮助保护你的账户|使用通行密钥|使用您的通行密钥|使用其他验证方式|尝试其他验证方式|证明你不是机器人|Enter (?:the )?(?:code|security code)|Help (?:us )?protect your account|Keep your account secure|Use a passkey|Sign in with a passkey|Use a different verification method|Try another verification method|prove you(?:'|’)?re not a robot|Approve sign-in request)/i
+
+const SIGN_IN_ERROR_PATTERN =
+  /(帐户或密码不正确|账户或密码不正确|该帐户或密码不正确|该账户或密码不正确|用户名或密码不正确|密码不正确|此帐户不存在|此账户不存在|找不到使用该帐户|找不到使用该账户|We couldn(?:'|’)t find an account|That Microsoft account doesn(?:'|’)t exist|Your account or password is incorrect|Account or password is incorrect|The password you entered is incorrect|The username or password is incorrect)/i
 
 /** Microsoft 登录页的「其他登录方法」入口（GitHub 联合登录提示页）。 */
 export const OTHER_SIGN_IN_METHODS_PATTERN =
@@ -129,10 +139,47 @@ export interface LiveRunSession {
   close(): Promise<void>
 }
 
+export type AutoReloginFailureReason =
+  | 'disabled'
+  | 'no_password'
+  | 'login_window_open'
+  | 'browser_error'
+  | 'sign_in_failed'
+  | 'challenge'
+  | 'timeout'
+  | 'aborted'
+
+export interface AutoReloginResult {
+  ok: boolean
+  /** 自动重新登录成功后读到的最新可用积分。 */
+  points?: number
+  /** 失败原因，用于日志/通知和是否继续重试的判断。 */
+  reason?: AutoReloginFailureReason
+  /** 面向用户的本地化说明（中文/英文按当前服务端语言）。 */
+  message: string
+}
+
+export interface ReloginOptions {
+  signal?: AbortSignal
+}
+
+interface AutoLoginAttempt {
+  outcome: 'submitted' | 'already_signed_in' | 'no_login_entry' | 'failed'
+  message?: string
+}
+
 export interface LiveRuntime {
   createSession(account: AccountDto, runId: string): Promise<LiveRunSession>
   /** 在运行本服务的机器上打开有头浏览器；浏览器启动后即 resolve。 */
   startLogin(account: AccountDto): Promise<string>
+  /** 是否具备无人值守自动重新登录的条件（保存了密码且未禁用自动登录）。 */
+  canAutoRelogin(account: AccountDto): boolean
+  /**
+   * 仅由计划运行在检测到登录失效 / 待处理账号需要恢复时调用：
+   * 用保存的密码尝试自动登录，成功时把账号置为 connected 并同步积分。
+   * 遇到验证码、二次验证、凭据错误或超时则以失败结果返回，不绕过验证。
+   */
+  relogin(account: AccountDto, options?: ReloginOptions): Promise<AutoReloginResult>
   cleanupProfile(accountId: string): Promise<void>
   close(): Promise<void>
 }
@@ -258,6 +305,17 @@ function looksLikeLoginUrl(url: string): boolean {
   return /login\.(live|microsoftonline|microsoft)\.com|\/auth\/signin|\/oauth20_authorize|\/signin\b/i.test(url)
 }
 
+/** 登录页是否停在验证码、通行密钥等需要人工完成的验证步骤。 */
+export function detectSignInChallenge(text: string, options: { hasOtpInput?: boolean } = {}): boolean {
+  if (options.hasOtpInput) return true
+  return SIGN_IN_CHALLENGE_PATTERN.test(text)
+}
+
+/** 登录页是否明确提示账号或密码错误，用于自动重新登录尽早失败而不是等到超时。 */
+export function detectSignInError(text: string): boolean {
+  return SIGN_IN_ERROR_PATTERN.test(text)
+}
+
 function launchHint(message: string, remote: boolean): string {
   if (/Executable doesn't exist|browserType\.launch|playwright.*install/i.test(message)) {
     return remote
@@ -361,6 +419,213 @@ export class PlaywrightLiveRuntime implements LiveRuntime {
     return new PlaywrightLiveSession(context, page, this, account, runId)
   }
 
+  canAutoRelogin(account: AccountDto): boolean {
+    return !this.closing && this.autoLoginEnabled && account.hasPassword
+  }
+
+  /**
+   * 无人值守自动重新登录（仅计划触发/计划立即触发在检测到登录失效时调用）。
+   * 使用账号保存的密码重新走一遍自动登录表单；成功后写回 connected 与最新积分，
+   * 失败则关闭自己的临时浏览器并返回可读原因，不干扰手动登录窗口。
+   * 不生成 TOTP，也不绕过验证码/二次验证/通行密钥。
+   */
+  async relogin(account: AccountDto, options: ReloginOptions = {}): Promise<AutoReloginResult> {
+    const fail = (reason: AutoReloginFailureReason, message: string): AutoReloginResult => ({
+      ok: false,
+      reason,
+      message,
+    })
+    const abortedMessage = (): string =>
+      serverT('自动重新登录已取消', 'Automatic re-login was cancelled')
+    if (options.signal?.aborted || this.closing) return fail('aborted', abortedMessage())
+    if (!this.autoLoginEnabled) {
+      return fail(
+        'disabled',
+        serverT(
+          '自动登录已关闭（LIVE_AUTO_LOGIN=false），无法自动重新登录',
+          'Automatic sign-in is disabled (LIVE_AUTO_LOGIN=false); cannot re-login automatically',
+        ),
+      )
+    }
+    if (!account.hasPassword) {
+      return fail(
+        'no_password',
+        serverT('账号未保存密码，无法自动重新登录', 'No password is saved for this account; cannot re-login automatically'),
+      )
+    }
+    if (this.loginWatchers.has(account.id)) {
+      return fail(
+        'login_window_open',
+        serverT(
+          '这个账号的登录窗口还开着，跳过自动重新登录',
+          'A sign-in window is already open for this account; skipping automatic re-login',
+        ),
+      )
+    }
+
+    let password: string | undefined
+    try {
+      password = this.opts.accounts.getSecrets(account.id).password
+    } catch (error) {
+      console.warn(`[浏览器] 读取账号 ${maskAccountLabel(account)} 的保存密码失败：${errorMessage(error)}`)
+    }
+    if (!password) {
+      return fail(
+        'no_password',
+        serverT(
+          '读取账号保存的密码失败，无法自动重新登录',
+          'Unable to read the saved password; cannot re-login automatically',
+        ),
+      )
+    }
+
+    const label = maskAccountLabel(account)
+    console.info(`[浏览器] 计划运行检测到登录失效，尝试自动重新登录：${label}`)
+    let context: BrowserContext
+    try {
+      context = await this.launch(account, this.headless)
+    } catch (error) {
+      const message = serverT(
+        `无法启动浏览器进行自动重新登录：${errorMessage(error)}`,
+        `Unable to start the browser for automatic re-login: ${errorMessage(error)}`,
+      )
+      console.warn(`[浏览器] 自动重新登录 ${label} 启动浏览器失败：${errorMessage(error)}`)
+      return fail('browser_error', message)
+    }
+    this.contexts.add(context)
+    let closed = false
+    context.on('close', () => {
+      closed = true
+      this.contexts.delete(context)
+    })
+    const onAbort = (): void => {
+      void context.close().catch(() => undefined)
+    }
+    options.signal?.addEventListener('abort', onAbort, { once: true })
+
+    try {
+      const page = context.pages()[0] ?? (await context.newPage())
+      try {
+        await page.goto(REWARDS_HOME, { waitUntil: 'domcontentloaded', timeout: 60_000 })
+      } catch (error) {
+        if (options.signal?.aborted || this.closing) return fail('aborted', abortedMessage())
+        const message = serverT(
+          `自动重新登录时无法打开 Microsoft Rewards：${errorMessage(error)}`,
+          `Unable to open Microsoft Rewards for automatic re-login: ${errorMessage(error)}`,
+        )
+        console.warn(`[浏览器] 自动重新登录 ${label} 打开 Rewards 失败：${errorMessage(error)}`)
+        return fail('sign_in_failed', message)
+      }
+      if (options.signal?.aborted || this.closing) return fail('aborted', abortedMessage())
+
+      const attempt = await this.attemptAutoLogin(account, page, password)
+      if (options.signal?.aborted || this.closing) return fail('aborted', abortedMessage())
+      if (attempt.outcome === 'failed') {
+        const detail = (attempt.message ?? '').replace(/\s+/g, ' ').slice(0, 200)
+        return fail(
+          'sign_in_failed',
+          serverT(`自动填写登录表单失败：${detail}`, `Automatic sign-in form fill failed: ${detail}`),
+        )
+      }
+      // submitted / already_signed_in / no_login_entry 都继续轮询面板：
+      // 页面可能仍在跳转，或 Rewards 首页稍后才显示积分；超时再按失败处理。
+
+      const deadline = Date.now() + AUTO_RELOGIN_WAIT_MS
+      let lastBody = ''
+      while (Date.now() < deadline) {
+        if (options.signal?.aborted || this.closing) return fail('aborted', abortedMessage())
+        if (closed) {
+          return fail(
+            'sign_in_failed',
+            serverT('自动重新登录时浏览器窗口被关闭', 'The browser window closed during automatic re-login'),
+          )
+        }
+        if (!looksLikeLoginUrl(page.url())) {
+          const points = await this.readAvailablePoints(page, context).catch(() => null)
+          if (points !== null) {
+            try {
+              const row = this.opts.accounts.requireRow(account.id)
+              this.opts.accounts.updatePoints(account.id, points, Math.max(row.lifetime_points, points))
+              this.opts.accounts.setSessionState(
+                account.id,
+                'connected',
+                serverT(
+                  `计划运行自动重新登录成功，当前可用积分 ${points}`,
+                  `Scheduled run re-authenticated automatically; current available points: ${points}`,
+                ),
+                { checkedNow: true },
+              )
+            } catch (error) {
+              return fail(
+                'sign_in_failed',
+                serverT(
+                  `自动重新登录成功但保存账号状态失败：${errorMessage(error)}`,
+                  `Re-login succeeded but saving the account state failed: ${errorMessage(error)}`,
+                ),
+              )
+            }
+            console.info(`[浏览器] 账号 ${label} 自动重新登录成功，可用积分 ${points}`)
+            return {
+              ok: true,
+              points,
+              message: serverT(
+                `已自动重新登录，当前可用积分 ${points}`,
+                `Automatically signed in again; current available points: ${points}`,
+              ),
+            }
+          }
+          lastBody = ''
+        } else {
+          lastBody = await page.locator('body').innerText({ timeout: 2_000 }).catch(() => '')
+          if (detectSignInError(lastBody)) {
+            return fail(
+              'sign_in_failed',
+              serverT(
+                '自动重新登录失败：Microsoft 提示账号或密码不正确',
+                'Automatic re-login failed: Microsoft reported an incorrect account or password',
+              ),
+            )
+          }
+          const hasOtpInput = await page
+            .locator(OTP_INPUT_SELECTOR)
+            .first()
+            .isVisible()
+            .catch(() => false)
+          if (detectSignInChallenge(lastBody, { hasOtpInput })) {
+            return fail(
+              'challenge',
+              serverT(
+                '自动重新登录需要验证码或二次验证，未能自动完成；请手动连接账号完成验证。',
+                'Automatic re-login requires a verification code or two-step verification and could not finish automatically. Connect the account manually to complete verification.',
+              ),
+            )
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+      }
+      return fail(
+        'timeout',
+        serverT(
+          '自动重新登录超时，未检测到已登录的 Rewards 面板；请手动连接账号。',
+          'Automatic re-login timed out before a signed-in Rewards dashboard appeared; connect the account manually.',
+        ),
+      )
+    } catch (error) {
+      if (options.signal?.aborted || this.closing) return fail('aborted', abortedMessage())
+      return fail(
+        'browser_error',
+        serverT(
+          `自动重新登录出错：${errorMessage(error)}`,
+          `Automatic re-login failed: ${errorMessage(error)}`,
+        ),
+      )
+    } finally {
+      options.signal?.removeEventListener('abort', onAbort)
+      this.contexts.delete(context)
+      await context.close().catch(() => undefined)
+    }
+  }
+
   releaseContext(context: BrowserContext): void {
     this.contexts.delete(context)
   }
@@ -462,14 +727,16 @@ export class PlaywrightLiveRuntime implements LiveRuntime {
    * 任何一步找不到元素、超时或遇到验证码/二次验证时都会安静停止，把浏览器留给用户手动处理；
    * 不尝试绕过验证码、指纹或风控。
    */
-  private async attemptAutoLogin(account: AccountDto, page: Page, password: string): Promise<void> {
+  private async attemptAutoLogin(account: AccountDto, page: Page, password: string): Promise<AutoLoginAttempt> {
     const label = maskAccountLabel(account)
     const log = (message: string): void => console.info(`[浏览器] 自动登录 ${label}：${message}`)
     try {
       await page.waitForTimeout(1200)
       if (!looksLikeLoginUrl(page.url())) {
         // 已登录（profile 里仍有有效会话）或公开首页：前者无需再填密码，后者先点「登录」。
-        if (page.url().includes('/dashboard') || (await this.readPagePoints(page)) !== null) return
+        if (page.url().includes('/dashboard') || (await this.readPagePoints(page)) !== null) {
+          return { outcome: 'already_signed_in' }
+        }
         let clicked = false
         for (const role of ['link', 'button'] as const) {
           const candidates = page.getByRole(role, { name: /^(登录|登入|Sign in)$/i })
@@ -486,7 +753,7 @@ export class PlaywrightLiveRuntime implements LiveRuntime {
         }
         if (!clicked) {
           log('未找到登录入口，等待手动登录')
-          return
+          return { outcome: 'no_login_entry' }
         }
       }
 
@@ -511,12 +778,14 @@ export class PlaywrightLiveRuntime implements LiveRuntime {
       } catch {
         // 没有该提示或页面已经跳转，属正常情况。
       }
+      return { outcome: 'submitted' }
     } catch (error) {
       if (!page.isClosed() && !this.closing) {
         log(
           `自动填写未完成：${errorMessage(error).replace(/\s+/g, ' ').slice(0, 200)}。浏览器窗口保持打开，可继续手动登录`,
         )
       }
+      return { outcome: 'failed', message: errorMessage(error) }
     }
   }
 

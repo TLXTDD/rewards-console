@@ -140,7 +140,7 @@ export function SchedulesPage() {
       eyebrow={t('自动运行')}
       title={t('计划')}
       description={t(
-        '用 cron、时区和随机错峰窗口安排自动运行。到点后每个已连接账号会在窗口内各自触发，避免同时完成。',
+        '用 cron、时区和随机错峰窗口安排自动运行。到点后每个已连接或可自动重新登录的启用账号会在窗口内各自触发，避免同时完成。',
       )}
       actions={
         <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={openCreate}>
@@ -179,7 +179,7 @@ export function SchedulesPage() {
             icon={<CalendarClock size={26} aria-hidden="true" />}
             title={t('没有计划，先手动运行吧')}
             description={t(
-              '你可以创建一个计划，例如每天早上 08:00 给所有已连接账号安排一轮任务，并让各账号在随机窗口内错开执行；在那之前，也可以随时在右上角点「立即运行」。',
+              '你可以创建一个计划，例如每天早上 08:00 给所有可执行的账号安排一轮任务，并让各账号在随机窗口内错开执行；在那之前，也可以随时在右上角点「立即运行」。',
             )}
             action={
               <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} onClick={openCreate}>
@@ -194,7 +194,7 @@ export function SchedulesPage() {
             const randomWindow = schedule.randomWindowMinutes ?? 0
             const accountLabel =
               schedule.accountIds.length === 0
-                ? t('全部启用且已连接的账号')
+                ? t('全部启用的目标账号')
                 : schedule.accountIds
                     .map((id) => accounts.find((account) => account.id === id)?.name ?? t('已删除账号'))
                     .join(listSeparator)
@@ -257,7 +257,7 @@ export function SchedulesPage() {
                             )
                           })
                         ) : (
-                          <span className="schedule-account-times-empty">{t('暂无可执行的已连接账号')}</span>
+                          <span className="schedule-account-times-empty">{t('暂无可执行的账号')}</span>
                         )}
                       </div>
                     ) : null}

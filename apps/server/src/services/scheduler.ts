@@ -146,8 +146,21 @@ export class ScheduleService {
     const selected = configured.length > 0
       ? allEnabled.filter((account) => configured.includes(account.id))
       : allEnabled
-    const targets = selected.filter((account) => account.session_state === 'connected')
+    const targets = selected.filter((account) => this.isScheduledTarget(account))
     return { targets, skipped: selected.length - targets.length, configured: configured.length }
+  }
+
+  /**
+   * 计划可触发的账号：已连接；或处于 needs_human/expired 且保存了密码、自动登录开启——
+   * 后者会入队并在计划运行内先尝试自动重新登录（unlinked 视为尚未连接/已主动断开，不自动登录）。
+   */
+  private isScheduledTarget(account: AccountRow): boolean {
+    if (account.enabled !== 1) return false
+    if (account.session_state === 'connected') return true
+    if (account.session_state === 'needs_human' || account.session_state === 'expired') {
+      return this.deps.runs.canAutoRelogin(account.id)
+    }
+    return false
   }
 
   private pendingRows(scheduleId: string): Pick<PendingAccountRow, 'account_id' | 'run_at'>[] {
@@ -537,7 +550,7 @@ export class ScheduleService {
           markStopped('skipped', serverT('账号已停用或删除，已跳过', 'Account was disabled or deleted; skipped'))
           continue
         }
-        if (account.session_state !== 'connected') {
+        if (!this.isScheduledTarget(account)) {
           markStopped('skipped', serverT('账号当前未连接，已跳过', 'Account is not connected; skipped'))
           continue
         }
@@ -566,7 +579,9 @@ export class ScheduleService {
               "UPDATE scheduled_account_runs SET status = 'triggered', run_id = ?, reason = NULL, updated_at = ? WHERE id = ? AND status = 'pending'",
             )
             .run(run.id, updatedAt, pending.id)
-          console.info(`[调度器] 错峰触发 ${row.id}：账号 ${account.name} → 运行 ${run.id}`)
+          console.info(
+            `[调度器] 错峰触发 ${row.id}：账号 ${account.name} → 运行 ${run.id}${account.session_state !== 'connected' ? '（将尝试自动重新登录）' : ''}`,
+          )
         } catch (error) {
           const reason =
             error instanceof AppError

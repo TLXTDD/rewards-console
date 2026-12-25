@@ -1,7 +1,7 @@
 import type { AccountDto } from '@rewards-console/contracts'
 import { serverT } from '../src/i18n'
 import type { AccountsService } from '../src/services/accounts'
-import type { LiveRunSession, LiveRuntime } from '../src/tasks/live-runtime'
+import type { AutoReloginResult, LiveRunSession, LiveRuntime, ReloginOptions } from '../src/tasks/live-runtime'
 import type { TaskContext, TaskDefinition, TaskResult } from '../src/tasks/types'
 
 /**
@@ -10,11 +10,61 @@ import type { TaskContext, TaskDefinition, TaskResult } from '../src/tasks/types
  */
 export class FakeLiveRuntime implements LiveRuntime {
   private accounts: AccountsService | null = null
+  /** 测试开关：开启后 canAutoRelogin 对保存密码的账号返回 true（默认关闭，旧用例不受影响）。 */
+  autoReloginEnabled = false
+  /** 测试可自定义的失败结果；为 null 时 relogin 模拟成功并保持当前积分。 */
+  reloginOutcome: AutoReloginResult | null = null
+  readonly reloginCalls: string[] = []
+  private loginExpiredRemaining = new Map<string, number>()
 
   constructor(private readonly delayMs = 1) {}
 
   bindAccounts(accounts: AccountsService): void {
     this.accounts = accounts
+  }
+
+  enableAutoRelogin(enabled = true): void {
+    this.autoReloginEnabled = enabled
+  }
+
+  /** 让指定账号接下来的 N 次任务执行返回 needs_human/login（模拟运行中掉登录）。 */
+  expireLoginOnce(accountId: string, times = 1): void {
+    this.loginExpiredRemaining.set(accountId, Math.max(0, times))
+  }
+
+  canAutoRelogin(account: AccountDto): boolean {
+    return this.autoReloginEnabled && account.hasPassword
+  }
+
+  async relogin(account: AccountDto, options: ReloginOptions = {}): Promise<AutoReloginResult> {
+    this.reloginCalls.push(account.id)
+    if (options.signal?.aborted) {
+      return {
+        ok: false,
+        reason: 'aborted',
+        message: serverT('自动重新登录已取消（测试运行器）', 'Automatic re-login was cancelled (test runtime)'),
+      }
+    }
+    if (this.reloginOutcome) return this.reloginOutcome
+    const points = account.points
+    this.accounts?.updatePoints(account.id, points, Math.max(account.lifetimePoints, points))
+    this.accounts?.setSessionState(
+      account.id,
+      'connected',
+      serverT(
+        `计划运行自动重新登录成功，当前可用积分 ${points}（测试运行器）`,
+        `Scheduled run re-authenticated automatically; current available points: ${points} (test runtime)`,
+      ),
+      { checkedNow: true },
+    )
+    return {
+      ok: true,
+      points,
+      message: serverT(
+        `已自动重新登录，当前可用积分 ${points}（测试运行器）`,
+        `Automatically signed in again; current available points: ${points} (test runtime)`,
+      ),
+    }
   }
 
   async startLogin(account: AccountDto): Promise<string> {
@@ -33,7 +83,28 @@ export class FakeLiveRuntime implements LiveRuntime {
 
   async createSession(_account: AccountDto, _runId: string): Promise<LiveRunSession> {
     return {
-      executeTask: (definition, ctx) => executeFakeTask(definition, ctx, this.delayMs),
+      executeTask: (definition, ctx) => {
+        const remaining = this.loginExpiredRemaining.get(ctx.account.id) ?? 0
+        if (remaining > 0) {
+          this.loginExpiredRemaining.set(ctx.account.id, remaining - 1)
+          ctx.log(
+            'warn',
+            serverT(
+              '浏览器尚未登录 Microsoft Rewards（测试运行器）',
+              'The browser is not signed in to Microsoft Rewards (test runtime)',
+            ),
+          )
+          return Promise.resolve({
+            status: 'needs_human',
+            reason: 'login',
+            message: serverT(
+              '浏览器尚未登录 Microsoft Rewards，请先在账号页点击「连接账号」完成登录。（测试运行器）',
+              'The browser is not signed in to Microsoft Rewards. Go to the Accounts page and click "Connect account" to sign in. (test runtime)',
+            ),
+          })
+        }
+        return executeFakeTask(definition, ctx, this.delayMs)
+      },
       close: async () => {},
     }
   }

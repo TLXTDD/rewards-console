@@ -370,6 +370,8 @@ async function runE2E() {
       await dialog.waitFor()
       await page.fill('#account-name', ACCOUNT_NAME)
       await page.fill('#account-email', 'xiaoman@example.com')
+      // 保存密码的账号才具备计划运行自动重新登录条件；测试运行器不会真的提交该密码。
+      await page.fill('#account-password', 'E2E-Fake-Rewards-Password-2026!')
       const [createResponse] = await Promise.all([
         page.waitForResponse((response) => response.url() === `${base}/api/accounts` && response.request().method() === 'POST'),
         dialog.getByRole('button', { name: '创建账号', exact: true }).click(),
@@ -380,6 +382,7 @@ async function runE2E() {
       xiaoman = accounts.find((account) => account.name === ACCOUNT_NAME)
       check(Boolean(xiaoman), '账号列表中出现小满')
       check(xiaoman.enabledTaskCount === 5, '新账号默认启用 5 个任务')
+      check(xiaoman.hasPassword === true, '测试账号保存密码以用于自动重新登录验证')
 
       await page.goto(`${base}/accounts`, { waitUntil: 'networkidle' })
       await page.locator('.account-row').filter({ hasText: ACCOUNT_NAME }).locator('.account-name-link').click()
@@ -626,6 +629,12 @@ async function runE2E() {
       await scheduleDialog.getByRole('button', { name: '取消', exact: true }).click()
       await scheduleDialog.waitFor({ state: 'hidden' })
 
+      // 计划运行自动重新登录：清除小满今日「会话体检」的单条完成记录（模拟新一天），
+      // 并让测试运行器在下一次任务执行时报告登录失效；计划触发后应自动重登并重试成功。
+      const reloginHook = await context.request.post(`${base}/api/__e2e/scheduled-relogin`, {
+        data: { accountId: xiaoman.id, expireLoginTimes: 1, resetTaskId: 'session.check' },
+      })
+      check(reloginHook.status() === 200, '配置测试运行器：模拟计划运行中掉登录')
       const triggered = await context.request.post(`${base}/api/schedules/${schedule.id}/trigger`)
       check(triggered.status() === 200, '触发计划成功')
       const triggerBody = await triggered.json()
@@ -643,6 +652,38 @@ async function runE2E() {
         .map((item) => JSON.parse(item.body))
         .filter((body) => body.event === 'run.succeeded')
       check(succeededHooks.length === 1, '2 个账号只发 1 条 run.succeeded 通知')
+      const runsAfterRelogin = await getJson('/api/runs?limit=12')
+      const reloginRun = runsAfterRelogin.find((run) => run.accountId === xiaoman.id && run.trigger === 'schedule')
+      check(Boolean(reloginRun), '找到计划触发的小满运行')
+      const reloginDetail = await getJson(`/api/runs/${reloginRun.id}`)
+      check(reloginDetail.run.status === 'succeeded', '计划运行在自动重新登录后成功完成')
+      check(
+        reloginDetail.steps.find((step) => step.taskId === 'session.check')?.status === 'success',
+        '自动重新登录后重试会话体检成功',
+      )
+      check(
+        reloginDetail.steps.find((step) => step.taskId === 'rewards.search')?.status === 'skipped',
+        '今日已完成的搜索任务仍被跳过，没有重复执行',
+      )
+      const reloginMessages = reloginDetail.logs.map((log) => log.message)
+      check(reloginMessages.includes('检测到登录失效，正在尝试自动重新登录…'), '运行日志记录检测到登录失效')
+      check(
+        reloginMessages.some((message) => message.includes('自动重新登录成功，正在重试当前任务')),
+        '运行日志记录自动重新登录成功并重试当前任务',
+      )
+      check(
+        reloginMessages.some((message) => message.includes('已自动重新登录，当前可用积分')),
+        '运行日志记录自动重新登录结果',
+      )
+      const accountsAfterRelogin = await getJson('/api/accounts')
+      check(
+        accountsAfterRelogin.find((account) => account.id === xiaoman.id)?.sessionState === 'connected',
+        '自动重新登录后账号保持已连接',
+      )
+      await page.goto(`${base}/runs/${reloginRun.id}`, { waitUntil: 'networkidle' })
+      await page.locator('.detail-topline').waitFor()
+      await page.waitForTimeout(350)
+      await shot('14-auto-relogin-run.png')
       const deleted = await context.request.delete(`${base}/api/schedules/${schedule.id}`)
       check(deleted.status() === 200, '删除计划成功')
     })

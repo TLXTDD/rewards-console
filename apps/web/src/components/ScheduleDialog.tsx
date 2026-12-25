@@ -140,7 +140,7 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
       open={open}
       onClose={onClose}
       title={editing ? t('编辑计划') : t('新建计划')}
-      description={t('计划会按设定的时区触发；到点后每个已连接且启用的账号会在随机错峰窗口内各自触发，避免同时完成。')}
+      description={t('计划会按设定的时区触发；到点后每个已连接或可自动重新登录的启用账号会在随机错峰窗口内各自触发，避免同时完成。')}
       size="lg"
       dismissible={!busy}
       footer={
@@ -278,7 +278,7 @@ export function ScheduleDialog({ open, onClose, schedule, defaultTimezone, onSav
           <div className="section-line">
             <div>
               <h3>{t('目标账号')}</h3>
-              <p>{t('不勾选 = 所有启用且已连接的账号；待人工处理的账号会被自动跳过。')}</p>
+              <p>{t('不勾选 = 所有启用账号中当前已连接，或保存了密码并可自动重新登录的账号；其余账号会被跳过。')}</p>
             </div>
             {accountIds.size > 0 ? (
               <button type="button" className="text-link" onClick={() => setAccountIds(new Set())}>

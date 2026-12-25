@@ -189,7 +189,7 @@ export function SettingsPage() {
           </li>
           <li>
             {t(
-              '每个账号使用独立的 Chromium profile；保存密码的账号会自动尝试登录，验证码、二次验证或自动填写失败时需手动完成{where}。',
+              '每个账号使用独立的 Chromium profile；保存密码的账号会自动尝试登录。计划任务运行中若检测到登录失效，会用保存的密码自动重新登录一次并重试当前任务；需要验证码、二次验证、通行密钥或凭据失效时仍会转为待人工处理{where}。',
               { where: settings.liveDesktopUrl ? t('（打开下方远程登录桌面）') : t('（登录窗口会在运行服务的本机弹出）') },
             )}
           </li>

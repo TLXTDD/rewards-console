@@ -247,8 +247,8 @@ export const EN_COMPONENTS: Record<string, EnglishEntry> = {
   '计划已创建': 'Schedule created',
   '编辑计划': 'Edit schedule',
   '新建计划': 'New schedule',
-  '计划会按设定的时区触发；到点后每个已连接且启用的账号会在随机错峰窗口内各自触发，避免同时完成。':
-    'Schedules trigger in the configured time zone. When due, each enabled and connected account triggers at a random time within the stagger window so they do not finish at the same moment.',
+  '计划会按设定的时区触发；到点后每个已连接或可自动重新登录的启用账号会在随机错峰窗口内各自触发，避免同时完成。':
+    'Schedules trigger in the configured time zone. When due, each enabled account that is connected or can sign in again automatically triggers at a random time within the stagger window so they do not finish at the same moment.',
   '创建计划': 'Create schedule',
   '计划名称': 'Schedule name',
   '例如：每日早晨巡航': 'e.g. Morning daily run',
@@ -280,8 +280,8 @@ export const EN_COMPONENTS: Record<string, EnglishEntry> = {
   '停用后保留配置，但不再按时间触发；仍然可以手动点「立即触发」。':
     'When disabled, settings are kept but it no longer triggers on schedule; you can still trigger it manually.',
   '目标账号': 'Target accounts',
-  '不勾选 = 所有启用且已连接的账号；待人工处理的账号会被自动跳过。':
-    'Unchecked = all enabled and connected accounts; accounts needing manual attention are skipped automatically.',
+  '不勾选 = 所有启用账号中当前已连接，或保存了密码并可自动重新登录的账号；其余账号会被跳过。':
+    'Unchecked = all enabled accounts that are currently connected or can sign in again automatically with a saved password; other accounts are skipped.',
   '改为全部账号': 'Use all accounts',
   '还没有账号，创建计划后要到账号页添加账号才会实际执行。':
     'No accounts yet. After creating the schedule, add accounts on the Accounts page for it to run.',

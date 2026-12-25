@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import type { AccountDto } from '@rewards-console/contracts'
+import type { AccountsService } from '../src/services/accounts'
 import { applyTaskConfig } from '../src/tasks/catalog'
 import {
   OTHER_SIGN_IN_METHODS_PATTERN,
   PASSWORD_SIGN_IN_METHOD_PATTERN,
+  PlaywrightLiveRuntime,
+  detectSignInChallenge,
+  detectSignInError,
   parseAvailablePointsFromText,
   parseRewardsProgress,
 } from '../src/tasks/live-runtime'
@@ -71,5 +76,57 @@ describe('浏览器运行器：GitHub 联合登录页改用密码登录', () => 
     expect(PASSWORD_SIGN_IN_METHOD_PATTERN.test('Use your password')).toBe(true)
     expect(PASSWORD_SIGN_IN_METHOD_PATTERN.test('使用 GitHub 登录')).toBe(false)
     expect(PASSWORD_SIGN_IN_METHOD_PATTERN.test('使用人脸、指纹、PIN 或安全密钥')).toBe(false)
+  })
+})
+
+describe('浏览器运行器：计划运行自动重新登录的识别与准入条件', () => {
+  it('识别验证码、二次验证与通行密钥页面，但不把普通密码页或 GitHub 联合登录页当作验证挑战', () => {
+    expect(detectSignInChallenge('输入代码 我们已向你的手机发送了代码')).toBe(true)
+    expect(detectSignInChallenge('Enter code We sent a code to your phone')).toBe(true)
+    expect(detectSignInChallenge('使用通行密钥登录')).toBe(true)
+    expect(detectSignInChallenge('请选择验证方式', { hasOtpInput: true })).toBe(true)
+    expect(detectSignInChallenge('输入你的密码')).toBe(false)
+    expect(detectSignInChallenge('其他登录方法')).toBe(false)
+    expect(detectSignInChallenge('使用另一种方式登录')).toBe(false)
+    expect(detectSignInChallenge('使用 GitHub 登录')).toBe(false)
+  })
+
+  it('识别明确的账号或密码错误提示，并等待需要人工的验证页而不是当作密码错误', () => {
+    expect(detectSignInError('该帐户或密码不正确。请重试。')).toBe(true)
+    expect(detectSignInError('你的账户或密码不正确。')).toBe(true)
+    expect(detectSignInError('Your account or password is incorrect. Try again.')).toBe(true)
+    expect(detectSignInError('输入代码')).toBe(false)
+    expect(detectSignInError('输入你的密码')).toBe(false)
+    expect(detectSignInError('')).toBe(false)
+  })
+
+  it('只有保存密码、未关闭自动登录且运行时未关闭时才允许自动重新登录', async () => {
+    const runtime = new PlaywrightLiveRuntime({
+      dataDir: '/tmp/rewards-relogin-unit-test',
+      accounts: {} as AccountsService,
+    })
+    const withPassword = { id: 'acc_with_password', hasPassword: true, email: 'user@example.com' } as AccountDto
+    const withoutPassword = { id: 'acc_no_password', hasPassword: false, email: 'user@example.com' } as AccountDto
+
+    expect(runtime.canAutoRelogin(withPassword)).toBe(true)
+    expect(runtime.canAutoRelogin(withoutPassword)).toBe(false)
+    const noPassword = await runtime.relogin(withoutPassword)
+    expect(noPassword).toMatchObject({ ok: false, reason: 'no_password' })
+
+    // LIVE_AUTO_LOGIN=false 时既不满足调度准入，也不会启动浏览器尝试登录。
+    const previous = process.env.LIVE_AUTO_LOGIN
+    process.env.LIVE_AUTO_LOGIN = 'false'
+    try {
+      const disabledRuntime = new PlaywrightLiveRuntime({
+        dataDir: '/tmp/rewards-relogin-unit-test',
+        accounts: {} as AccountsService,
+      })
+      expect(disabledRuntime.canAutoRelogin(withPassword)).toBe(false)
+      const disabled = await disabledRuntime.relogin(withPassword)
+      expect(disabled).toMatchObject({ ok: false, reason: 'disabled' })
+    } finally {
+      if (previous === undefined) delete process.env.LIVE_AUTO_LOGIN
+      else process.env.LIVE_AUTO_LOGIN = previous
+    }
   })
 })
